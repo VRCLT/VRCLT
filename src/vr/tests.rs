@@ -435,6 +435,50 @@ fn dashboard_targets_fit_each_page_and_language() {
 }
 
 #[test]
+fn every_panel_label_draws_its_han_characters_with_one_font() {
+    use crate::theme::Scripts;
+    let menu = Menu::default();
+    for (lang, target) in [
+        (Lang::Zh, "zh-Hans"),
+        (Lang::Ja, "ja"),
+        (Lang::Ko, "zh-Hans"),
+        (Lang::En, "ko"),
+    ] {
+        let mut cfg = Config::default();
+        cfg.data["provider"] = "soniox".into();
+        cfg.data["inbound"]["target_language"] = target.into();
+        let painter = panel_ui::Renderer::pinned(Scripts::of(&cfg, lang));
+        let view = View {
+            cfg,
+            running: true,
+            routes: [None, None],
+            outputs: vec![],
+            cable: crate::setup::Cable::Ready,
+        };
+        let mut labels = 0;
+        for layout in [
+            wrist::Layout::build(&menu, &view, lang),
+            dashboard::layout(&menu, &view, lang),
+        ] {
+            for part in &layout.parts {
+                if let panel_ui::Part::Label(_, text, _, bold, ..) = part {
+                    labels += 1;
+                    assert!(painter.han_fonts(text, *bold) <= 1, "{text:?}");
+                }
+            }
+        }
+        assert!(labels > 10, "{labels} labels");
+    }
+    // A Chinese name under another interface, before any Chinese is configured:
+    // the bundled font draws all of it.
+    let painter = panel_ui::Renderer::pinned(Scripts::default());
+    for (text, bold) in [("简体中文", true), ("翻译语音", false), ("你好", true)] {
+        assert_eq!(painter.han_fonts(text, bold), 1, "{text}");
+    }
+    assert_eq!(painter.han_fonts("日本語", true), 1);
+}
+
+#[test]
 #[ignore = "writes localized release screenshots to VRCLT_PREVIEW_DIR"]
 fn export_headset_previews() -> Result<()> {
     use crate::captions::{Row, TextRenderer};
@@ -444,8 +488,6 @@ fn export_headset_previews() -> Result<()> {
     let dir = std::path::PathBuf::from(
         std::env::var_os("VRCLT_PREVIEW_DIR").context("VRCLT_PREVIEW_DIR")?,
     );
-    let renderer = panel_ui::Renderer::default();
-    let text = TextRenderer::for_headset();
     let menu = Menu::default();
     for (locale, lang, words) in [
         (
@@ -468,6 +510,10 @@ fn export_headset_previews() -> Result<()> {
         let mut cfg = Config::default();
         cfg.data["provider"] = "soniox".into();
         cfg.data["inbound"]["target_language"] = locale.into();
+        // Each language is drawn the way its own settings would draw it.
+        let scripts = crate::theme::Scripts::of(&cfg, lang);
+        let renderer = panel_ui::Renderer::pinned(scripts);
+        let text = TextRenderer::pinned(scripts, true);
         let view = View {
             cfg,
             running: true,

@@ -7,6 +7,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Release artifacts are attached to [GitHub Releases](https://github.com/VRCLT/VRCLT/releases)
 as a Windows x64 executable and a ZIP, each with its SHA-256 checksum.
 
+## [2.1.1] - 2026-11-30
+
+- Chinese text is drawn with one font. It used to take about a third of its characters from a fallback font, so words mixed two typefaces and bold headings mixed two weights in the console, the caption windows and the headset panels. Chinese now uses Microsoft YaHei from Windows, and a Chinese caption, device name or language name stays even under any interface language.
+
 ## [2.1.0] - 2026-11-26
 
 - VRCLT checks for stable Windows releases on startup and every six hours. It verifies the download and installs it in place on normal exit, including portable installations.

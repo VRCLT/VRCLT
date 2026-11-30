@@ -1,4 +1,9 @@
+use ab_glyph::{Font as _, FontRef};
 use eframe::egui::{self, *};
+use std::sync::{
+    LazyLock, OnceLock,
+    atomic::{AtomicU8, Ordering},
+};
 pub const INK: Color32 = Color32::from_rgb(19, 23, 32);
 pub const NAV: Color32 = Color32::from_rgb(46, 55, 73);
 pub const MUTE: Color32 = Color32::from_rgb(164, 177, 193);
@@ -14,8 +19,145 @@ pub const ALERT: Color32 = Color32::from_rgb(255, 181, 141);
 pub static CJK: &[u8] = include_bytes!("../assets/fonts/NotoSansCJKkr-Regular.otf");
 pub static PRETENDARD: &[u8] = include_bytes!("../assets/fonts/PretendardJP-Regular.otf");
 pub static PRETENDARD_BOLD: &[u8] = include_bytes!("../assets/fonts/PretendardJP-Bold.otf");
-pub fn fonts() -> FontDefinitions {
+
+// Fonts are chosen for a whole text, never character by character. Pretendard JP
+// holds the 7,000 Han characters Japanese uses, so Chinese drawn through it took
+// about a third of its characters from the fallback font: two typefaces inside
+// one word, and regular weight inside bold headings.
+const HEADING: &str = "Heading";
+const PLAIN: [&str; 2] = ["Pretendard", "PretendardHeading"];
+const CHINESE: [&str; 2] = ["Chinese", "ChineseHeading"];
+
+/// The Chinese the current settings can show.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Scripts {
+    /// The interface is Chinese: every label uses the Chinese fonts.
+    pub chinese_ui: bool,
+    /// Chinese is the interface or a translation language. Text made only of Han
+    /// characters is then Chinese, and the system's Chinese font is worth loading.
+    pub chinese: bool,
+}
+impl Scripts {
+    pub fn of(cfg: &crate::config::Config, lang: crate::labels::Lang) -> Self {
+        let chinese_ui = lang == crate::labels::Lang::Zh;
+        let target = |path| {
+            let code = cfg.s(path);
+            code.starts_with("zh") || code == "yue"
+        };
+        Self {
+            chinese_ui,
+            chinese: chinese_ui
+                || target("/outbound/target_language")
+                || target("/inbound/target_language"),
+        }
+    }
+}
+static ACTIVE: AtomicU8 = AtomicU8::new(0);
+/// The console sets the scripts from the saved settings. The caption windows and
+/// the headset panels draw on other threads and follow on their next frame.
+pub fn set_scripts(scripts: Scripts) {
+    ACTIVE.store(
+        u8::from(scripts.chinese_ui) | u8::from(scripts.chinese) << 1,
+        Ordering::Relaxed,
+    );
+}
+pub fn scripts() -> Scripts {
+    let bits = ACTIVE.load(Ordering::Relaxed);
+    Scripts {
+        chinese_ui: bits & 1 != 0,
+        chinese: bits & 2 != 0,
+    }
+}
+/// Called every frame: does nothing until the settings change what is shown.
+pub fn apply_scripts(ctx: &Context, wanted: Scripts) {
+    if wanted != scripts() {
+        set_scripts(wanted);
+        ctx.set_fonts(fonts(wanted));
+    }
+}
+
+/// The fonts that suit a text as a whole.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Face {
+    /// Whatever the interface language uses.
+    Interface,
+    /// Pretendard JP: text with kana or Hangul in it.
+    Plain,
+    Chinese,
+}
+pub fn face(text: &str, scripts: Scripts) -> Face {
+    static PRETENDARD_GLYPHS: LazyLock<FontRef<'static>> =
+        LazyLock::new(|| FontRef::try_from_slice(PRETENDARD).unwrap());
+    let (mut han, mut uncovered) = (false, false);
+    for ch in text.chars() {
+        match ch as u32 {
+            // Kana or Hangul: Japanese or Korean, whatever Han characters come with it.
+            0x3040..=0x30FF | 0x31F0..=0x31FF | 0xFF66..=0xFF9F => return Face::Plain,
+            0x1100..=0x11FF | 0x3130..=0x318F | 0xAC00..=0xD7A3 => return Face::Plain,
+            0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2FA1F => {
+                han = true;
+                uncovered |= PRETENDARD_GLYPHS.glyph_id(ch).0 == 0;
+            }
+            _ => {}
+        }
+    }
+    if han && (scripts.chinese || uncovered) {
+        Face::Chinese
+    } else {
+        Face::Interface
+    }
+}
+/// The font family for a caption or a name, which may not be in the interface language.
+pub fn family(text: &str, scripts: Scripts, bold: bool) -> FontFamily {
+    match face(text, scripts) {
+        Face::Chinese => FontFamily::Name(CHINESE[usize::from(bold)].into()),
+        // Only a Chinese interface draws its own labels with other fonts than these.
+        Face::Plain if scripts.chinese_ui => FontFamily::Name(PLAIN[usize::from(bold)].into()),
+        _ if bold => FontFamily::Name(HEADING.into()),
+        _ => FontFamily::Proportional,
+    }
+}
+/// A device, language or voice name, drawn with one font throughout.
+pub fn named(text: &str) -> RichText {
+    RichText::new(text).family(family(text, scripts(), false))
+}
+
+/// Microsoft YaHei, which every Windows 10 and 11 has. Read on the first Chinese
+/// text and kept for the life of the process.
+pub struct ChineseFaces {
+    pub regular: FontRef<'static>,
+    pub bold: FontRef<'static>,
+    data: [(&'static [u8], u32); 2],
+}
+pub fn chinese_faces() -> Option<&'static ChineseFaces> {
+    static FACES: OnceLock<Option<ChineseFaces>> = OnceLock::new();
+    FACES
+        .get_or_init(|| {
+            let dir = std::path::PathBuf::from(std::env::var_os("WINDIR")?).join("Fonts");
+            let load = |file: &str| {
+                let bytes: &'static [u8] =
+                    Box::leak(std::fs::read(dir.join(file)).ok()?.into_boxed_slice());
+                // The second face of each collection is the interface cut: the same
+                // glyphs with a line height closer to Pretendard's.
+                [1, 0].into_iter().find_map(|index| {
+                    let font = FontRef::try_from_slice_and_index(bytes, index).ok()?;
+                    (font.glyph_id('译').0 != 0).then_some((font, (bytes, index)))
+                })
+            };
+            let (regular, regular_data) = load("msyh.ttc")?;
+            let (bold, bold_data) = load("msyhbd.ttc")?;
+            Some(ChineseFaces {
+                regular,
+                bold,
+                data: [regular_data, bold_data],
+            })
+        })
+        .as_ref()
+}
+
+pub fn fonts(scripts: Scripts) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
+    let builtin = fonts.families[&FontFamily::Proportional].clone();
     for (name, bytes) in [
         ("Pretendard", PRETENDARD),
         ("Bold", PRETENDARD_BOLD),
@@ -25,18 +167,57 @@ pub fn fonts() -> FontDefinitions {
             .font_data
             .insert(name.into(), FontData::from_static(bytes).into());
     }
-    let family = fonts.families.get_mut(&FontFamily::Proportional).unwrap();
-    family.insert(0, "Pretendard".into());
-    family.push("CJK".into());
-    let mut bold = family.clone();
-    bold.insert(0, "Bold".into());
-    fonts
-        .families
-        .insert(FontFamily::Name("Heading".into()), bold);
+    let system = scripts.chinese.then(chinese_faces).flatten();
+    if let Some(faces) = system {
+        for (name, (bytes, index)) in ["Chinese", "ChineseBold"].into_iter().zip(faces.data) {
+            let mut data = FontData::from_static(bytes);
+            data.index = index;
+            fonts.font_data.insert(name.into(), data.into());
+        }
+    }
+    // Each stack ends with the built-in symbol fonts and the full CJK font.
+    let stack = |first: &[&str]| {
+        let mut names: Vec<String> = Vec::new();
+        for name in first
+            .iter()
+            .map(|name| name.to_string())
+            .chain(builtin.iter().cloned())
+            .chain(["CJK".to_owned()])
+        {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    };
+    let plain = [stack(&["Pretendard"]), stack(&["Bold", "Pretendard"])];
+    // Without the system font the bundled one draws everything, in one weight.
+    let chinese = if system.is_some() {
+        [
+            stack(&["Chinese", "Pretendard"]),
+            stack(&["ChineseBold", "Chinese", "Bold", "Pretendard"]),
+        ]
+    } else {
+        [
+            stack(&["CJK", "Pretendard"]),
+            stack(&["CJK", "Bold", "Pretendard"]),
+        ]
+    };
+    let interface = if scripts.chinese_ui { &chinese } else { &plain };
+    for (family, names) in [
+        (FontFamily::Proportional, &interface[0]),
+        (FontFamily::Name(HEADING.into()), &interface[1]),
+        (FontFamily::Name(PLAIN[0].into()), &plain[0]),
+        (FontFamily::Name(PLAIN[1].into()), &plain[1]),
+        (FontFamily::Name(CHINESE[0].into()), &chinese[0]),
+        (FontFamily::Name(CHINESE[1].into()), &chinese[1]),
+    ] {
+        fonts.families.insert(family, names.clone());
+    }
     fonts
 }
 pub fn setup(ctx: &Context) {
-    ctx.set_fonts(fonts());
+    ctx.set_fonts(fonts(scripts()));
     ctx.set_theme(Theme::Dark);
     let mut v = Visuals::dark();
     v.panel_fill = CANVAS;
@@ -317,14 +498,14 @@ pub fn device(
     egui::ComboBox::from_id_salt(id)
         .width(ui.available_width().min(540.))
         .selected_text(if value.is_empty() {
-            empty
+            RichText::new(empty)
         } else {
-            value.as_str()
+            named(value)
         })
         .show_ui(ui, |ui| {
             ui.selectable_value(value, String::new(), empty);
             for n in names {
-                ui.selectable_value(value, n.clone(), n);
+                ui.selectable_value(value, n.clone(), named(n));
             }
         });
 }
@@ -361,5 +542,132 @@ pub fn resize(ctx: &Context) {
     ctx.set_cursor_icon(icon);
     if ctx.input(|i| i.pointer.primary_pressed()) {
         ctx.send_viewport_cmd(ViewportCommand::BeginResize(dir));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{config::Config, labels::Lang};
+
+    const CHINESE_UI: Scripts = Scripts {
+        chinese_ui: true,
+        chinese: true,
+    };
+    const CHINESE_TEXT: Scripts = Scripts {
+        chinese_ui: false,
+        chinese: true,
+    };
+    fn is_han(ch: &char) -> bool {
+        matches!(*ch as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF)
+    }
+
+    #[test]
+    fn settings_decide_which_chinese_is_shown() {
+        let mut cfg = Config::default();
+        cfg.data["outbound"]["target_language"] = "ja".into();
+        cfg.data["inbound"]["target_language"] = "ko".into();
+        assert_eq!(Scripts::of(&cfg, Lang::Ko), Scripts::default());
+        assert_eq!(Scripts::of(&cfg, Lang::Zh), CHINESE_UI);
+        for code in ["zh-Hans", "zh-Hant", "yue"] {
+            cfg.data["inbound"]["target_language"] = code.into();
+            assert_eq!(Scripts::of(&cfg, Lang::Ja), CHINESE_TEXT, "{code}");
+        }
+    }
+
+    #[test]
+    fn a_text_chooses_its_fonts_as_a_whole() {
+        let none = Scripts::default();
+        // Pretendard JP lacks 译 and 你: one missing character moves the whole text.
+        assert_eq!(face("翻译控制台", none), Face::Chinese);
+        assert_eq!(face("你好", none), Face::Chinese);
+        assert_eq!(face("简体中文", none), Face::Chinese);
+        // Han characters Japanese shares are only Chinese when Chinese is in use.
+        assert_eq!(face("日本語", none), Face::Interface);
+        assert_eq!(face("好的", none), Face::Interface);
+        assert_eq!(face("好的", CHINESE_TEXT), Face::Chinese);
+        // Kana and Hangul settle it, whatever else the text holds.
+        assert_eq!(face("設定を保存する", CHINESE_UI), Face::Plain);
+        assert_eq!(face("나 (화자 1) 你好", CHINESE_UI), Face::Plain);
+        assert_eq!(face("VB-CABLE 200%", CHINESE_UI), Face::Interface);
+
+        let name = |family| match family {
+            FontFamily::Name(name) => name.to_string(),
+            other => format!("{other:?}"),
+        };
+        assert_eq!(name(family("你好", none, true)), "ChineseHeading");
+        assert_eq!(name(family("你好", none, false)), "Chinese");
+        // Nothing changes for Korean or Japanese text outside a Chinese interface.
+        assert_eq!(name(family("안녕하세요", CHINESE_TEXT, true)), "Heading");
+        assert_eq!(family("こんにちは", none, false), FontFamily::Proportional);
+        assert_eq!(
+            name(family("こんにちは", CHINESE_UI, true)),
+            "PretendardHeading"
+        );
+        assert_eq!(family("Hello", CHINESE_UI, false), FontFamily::Proportional);
+    }
+
+    #[test]
+    fn chinese_comes_from_one_font_in_each_weight() {
+        let text = include_str!("voices/zh.txt");
+        let labels = "翻译控制台设置检查清单翻译我的语音对方字幕通话应用点击穿透字幕监听我的译音";
+        for scripts in [Scripts::default(), CHINESE_TEXT, CHINESE_UI] {
+            let fonts = fonts(scripts);
+            let mut families = vec![
+                FontFamily::Name("Chinese".into()),
+                FontFamily::Name("ChineseHeading".into()),
+            ];
+            if scripts.chinese_ui {
+                families.extend([FontFamily::Proportional, FontFamily::Name("Heading".into())]);
+            }
+            for family in families {
+                let first = &fonts.font_data[&fonts.families[&family][0]];
+                let font = FontRef::try_from_slice_and_index(&first.font, first.index).unwrap();
+                let missing: String = text
+                    .chars()
+                    .chain(labels.chars())
+                    .filter(is_han)
+                    .filter(|ch| font.glyph_id(*ch).0 == 0)
+                    .collect();
+                assert!(missing.is_empty(), "{scripts:?} {family:?} lacks {missing}");
+            }
+        }
+        // With the system font, bold Chinese is bold: the reported headings mixed weights.
+        if chinese_faces().is_some() {
+            let fonts = fonts(CHINESE_UI);
+            assert_eq!(fonts.families[&FontFamily::Proportional][0], "Chinese");
+            assert_eq!(
+                fonts.families[&FontFamily::Name("Heading".into())][..2],
+                ["ChineseBold", "Chinese"]
+            );
+        }
+    }
+
+    #[test]
+    fn other_interfaces_keep_pretendard_first() {
+        for scripts in [Scripts::default(), CHINESE_TEXT] {
+            let fonts = fonts(scripts);
+            let plain = &fonts.families[&FontFamily::Proportional];
+            let bold = &fonts.families[&FontFamily::Name("Heading".into())];
+            assert_eq!(
+                (plain[0].as_str(), plain.last().unwrap().as_str()),
+                ("Pretendard", "CJK")
+            );
+            assert_eq!(bold[..2], ["Bold", "Pretendard"]);
+            assert_eq!(bold.last().unwrap(), "CJK");
+            assert_eq!(
+                plain,
+                &fonts.families[&FontFamily::Name("Pretendard".into())]
+            );
+            // No font is listed twice, and every listed font exists.
+            for names in fonts.families.values() {
+                for (i, name) in names.iter().enumerate() {
+                    assert!(!names[..i].contains(name), "{name} twice");
+                    assert!(fonts.font_data.contains_key(name), "{name} missing");
+                }
+            }
+        }
+        // The system font is only read when Chinese is shown.
+        assert!(!fonts(Scripts::default()).font_data.contains_key("Chinese"));
     }
 }
