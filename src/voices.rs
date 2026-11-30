@@ -474,7 +474,10 @@ impl Voices {
                             for voice in &self.available {
                                 ui.horizontal(|ui| {
                                     if ui
-                                        .selectable_label(self.selected == voice.id, &voice.name)
+                                        .selectable_label(
+                                            self.selected == voice.id,
+                                            theme::named(&voice.name),
+                                        )
                                         .clicked()
                                     {
                                         self.selected = voice.id.clone();

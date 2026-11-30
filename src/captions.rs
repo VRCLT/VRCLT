@@ -7,6 +7,7 @@ use eframe::egui::{
     self, Color32, FontFamily, FontId, TextFormat,
     text::{Fonts, LayoutJob},
 };
+use parking_lot::Mutex;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Row {
@@ -83,9 +84,9 @@ impl Row {
             ..Default::default()
         }
     }
-    fn body_format(&self, size: f32) -> TextFormat {
+    fn body_format(&self, size: f32, scripts: theme::Scripts) -> TextFormat {
         TextFormat {
-            font_id: FontId::new(size, FontFamily::Name("Heading".into())),
+            font_id: FontId::new(size, theme::family(&self.body, scripts, true)),
             italics: self.partial,
             color: if self.partial {
                 theme::MUTE
@@ -100,23 +101,29 @@ impl Row {
         if !self.label.is_empty() {
             job.append(&self.label, 0., self.prefix_format(size));
         }
-        self.append_text(&mut job, size, if self.label.is_empty() { 0. } else { 8. });
+        let indent = if self.label.is_empty() { 0. } else { 8. };
+        self.append_text(&mut job, size, indent, theme::scripts());
         job
     }
-    fn append_text(&self, job: &mut LayoutJob, size: f32, indent: f32) {
+    // The words may be in another language than the interface, so they choose
+    // their own fonts. The speaker label is always an interface string.
+    fn append_text(&self, job: &mut LayoutJob, size: f32, indent: f32, scripts: theme::Scripts) {
         if self.original.is_empty() {
-            job.append(&self.body, indent, self.body_format(size));
+            job.append(&self.body, indent, self.body_format(size, scripts));
         } else {
             job.append(
                 &format!("{}\n", self.original),
                 indent,
                 TextFormat {
-                    font_id: FontId::proportional(size * 0.87),
+                    font_id: FontId::new(
+                        size * 0.87,
+                        theme::family(&self.original, scripts, false),
+                    ),
                     color: theme::MUTE,
                     ..Default::default()
                 },
             );
-            job.append(&self.body, 0., self.body_format(size));
+            job.append(&self.body, 0., self.body_format(size, scripts));
         }
     }
 }
@@ -156,23 +163,40 @@ pub fn recent(lane: &Lane, lang: Lang, count: usize, seconds: f64, source: bool)
 
 // Use the same bundled fonts, wrapping and speaker palette on both native overlays.
 pub struct TextRenderer {
-    fonts: Fonts,
+    // Rebuilt when the settings start or stop showing Chinese.
+    fonts: Mutex<(theme::Scripts, Fonts)>,
     subpixel: bool,
+    pinned: Option<theme::Scripts>,
 }
 impl Default for TextRenderer {
     fn default() -> Self {
-        Self {
-            fonts: Fonts::new(1., 2048, theme::fonts()),
-            subpixel: false,
-        }
+        Self::new(None, false)
     }
 }
 impl TextRenderer {
-    pub fn for_headset() -> Self {
+    fn new(pinned: Option<theme::Scripts>, subpixel: bool) -> Self {
+        let scripts = pinned.unwrap_or_else(theme::scripts);
         Self {
-            subpixel: true,
-            ..Self::default()
+            fonts: Mutex::new((scripts, Fonts::new(1., 2048, theme::fonts(scripts)))),
+            subpixel,
+            pinned,
         }
+    }
+    pub fn for_headset() -> Self {
+        Self::new(None, true)
+    }
+    /// Draws for `scripts` whatever the settings say: previews of other languages.
+    #[cfg(test)]
+    pub fn pinned(scripts: theme::Scripts, subpixel: bool) -> Self {
+        Self::new(Some(scripts), subpixel)
+    }
+    fn fonts(&self) -> (theme::Scripts, Fonts) {
+        let scripts = self.pinned.unwrap_or_else(theme::scripts);
+        let mut held = self.fonts.lock();
+        if held.0 != scripts {
+            *held = (scripts, Fonts::new(1., 2048, theme::fonts(scripts)));
+        }
+        (scripts, held.1.clone())
     }
     pub fn draw(
         &self,
@@ -182,7 +206,8 @@ impl TextRenderer {
         size: f32,
         pixels: &mut [Color32],
     ) {
-        self.fonts.begin_pass(1., 2048);
+        let (scripts, fonts) = self.fonts();
+        fonts.begin_pass(1., 2048);
         let pad = (size * 0.55).round().max(3.);
         let mut laid_out = Vec::new();
         for row in rows {
@@ -190,16 +215,16 @@ impl TextRenderer {
             prefix.append(&row.label, 0., row.prefix_format(size * 0.85));
             prefix.wrap.max_width = (width as f32 * 0.32).max(1.);
             prefix.wrap.max_rows = 1;
-            let label = self.fonts.layout_job(prefix);
+            let label = fonts.layout_job(prefix);
             let gutter = if row.label.is_empty() {
                 0.
             } else {
                 label.size().x + size * 0.4
             };
             let mut job = LayoutJob::default();
-            row.append_text(&mut job, size, 0.);
+            row.append_text(&mut job, size, 0., scripts);
             job.wrap.max_width = (width as f32 - pad * 2. - gutter).max(1.);
-            laid_out.push((label, self.fonts.layout_job(job), gutter));
+            laid_out.push((label, fonts.layout_job(job), gutter));
         }
         let mut visible = Vec::new();
         let mut used = 0.;
@@ -215,7 +240,7 @@ impl TextRenderer {
             }
             used += spacing;
         }
-        let atlas = self.fonts.texture_atlas();
+        let atlas = fonts.texture_atlas();
         let guard = atlas.lock();
         let texture = guard.image();
         let mut y = ((height as f32 - used + spacing) * 0.5).max(0.);
@@ -387,5 +412,52 @@ mod tests {
         assert_eq!(job.text, "번역문");
         assert_eq!(job.sections.len(), 1);
         assert_eq!(job.sections[0].leading_space, 0.);
+    }
+    #[test]
+    fn chinese_words_use_one_font_whatever_the_interface_language() {
+        let caption = |source: &str, text: &str| Caption {
+            source: source.into(),
+            text: text.into(),
+            ..Default::default()
+        };
+        let families = |c: &Caption| -> Vec<String> {
+            Row::new(c, Lang::Ko, true, false, false)
+                .inline(24.)
+                .sections
+                .iter()
+                .map(|s| match &s.format.font_id.family {
+                    FontFamily::Name(name) => name.to_string(),
+                    other => format!("{other:?}"),
+                })
+                .collect()
+        };
+        // Pretendard JP has 听得 but not 见吗: the line used to mix two fonts.
+        assert_eq!(
+            families(&caption("잘 들리세요?", "听得见吗？")),
+            ["Proportional", "ChineseHeading"]
+        );
+        assert_eq!(
+            families(&caption("你好，听得见吗？", "잘 들리세요?")),
+            ["Chinese", "Heading"]
+        );
+        // Drawing Chinese rows works with and without the system font loaded.
+        let rows = [Row::new(
+            &caption("", "听得很清楚。"),
+            Lang::Zh,
+            false,
+            false,
+            false,
+        )];
+        for scripts in [
+            theme::Scripts::default(),
+            theme::Scripts {
+                chinese_ui: true,
+                chinese: true,
+            },
+        ] {
+            let mut pixels = vec![Color32::TRANSPARENT; 520 * 160];
+            TextRenderer::pinned(scripts, false).draw(&rows, 520, 160, 23., &mut pixels);
+            assert!(pixels.iter().any(|p| p.a() > 0), "{scripts:?}");
+        }
     }
 }

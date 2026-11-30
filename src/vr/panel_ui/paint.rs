@@ -1,5 +1,5 @@
 use super::{Command, Layout, Part, Rect};
-use crate::theme::{CJK, PRETENDARD, PRETENDARD_BOLD, SKY, TEXT};
+use crate::theme::{self, CJK, PRETENDARD, PRETENDARD_BOLD, SKY, Scripts, TEXT};
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
 use eframe::egui::Color32;
 
@@ -30,6 +30,7 @@ pub struct Renderer {
     regular: FontRef<'static>,
     bold: FontRef<'static>,
     fallback: FontRef<'static>,
+    pinned: Option<Scripts>,
 }
 impl Default for Renderer {
     fn default() -> Self {
@@ -37,6 +38,7 @@ impl Default for Renderer {
             regular: FontRef::try_from_slice(PRETENDARD).unwrap(),
             bold: FontRef::try_from_slice(PRETENDARD_BOLD).unwrap(),
             fallback: FontRef::try_from_slice(CJK).unwrap(),
+            pinned: None,
         }
     }
 }
@@ -267,18 +269,55 @@ impl Canvas {
         }
     }
 }
+type Faces<'a> = Vec<&'a FontRef<'static>>;
+fn font<'a>(faces: &Faces<'a>, ch: char) -> &'a FontRef<'static> {
+    let covers = |f: &&&FontRef<'static>| f.glyph_id(ch).0 != 0;
+    faces.iter().find(covers).unwrap_or(&faces[faces.len() - 1])
+}
+fn advance(faces: &Faces, ch: char, size: f32) -> f32 {
+    let f = font(faces, ch);
+    f.as_scaled(size).h_advance(f.glyph_id(ch))
+}
 impl Renderer {
-    fn font(&self, ch: char, bold: bool) -> &FontRef<'static> {
-        let f = if bold { &self.bold } else { &self.regular };
-        if f.glyph_id(ch).0 != 0 {
-            f
-        } else {
-            &self.fallback
+    /// Draws for `scripts` whatever the settings say: previews of other languages.
+    #[cfg(test)]
+    pub fn pinned(scripts: Scripts) -> Self {
+        Self {
+            pinned: Some(scripts),
+            ..Self::default()
         }
     }
-    fn advance(&self, ch: char, size: f32, bold: bool) -> f32 {
-        let f = self.font(ch, bold);
-        f.as_scaled(size).h_advance(f.glyph_id(ch))
+    /// How many fonts draw a label's Han characters. More than one is what looked uneven.
+    #[cfg(test)]
+    pub fn han_fonts(&self, text: &str, bold: bool) -> usize {
+        let faces = self.faces(text, bold);
+        let mut used: Vec<*const FontRef<'static>> = Vec::new();
+        for ch in text.chars() {
+            let f: *const FontRef<'static> = font(&faces, ch);
+            if matches!(ch as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF) && !used.contains(&f) {
+                used.push(f);
+            }
+        }
+        used.len()
+    }
+    // The fonts for a whole label, in the same order as the console's families:
+    // picking them character by character drew Chinese in two typefaces.
+    pub(super) fn faces(&self, text: &str, bold: bool) -> Faces<'_> {
+        let scripts = self.pinned.unwrap_or_else(theme::scripts);
+        let own = if bold { &self.bold } else { &self.regular };
+        let chinese = match theme::face(text, scripts) {
+            theme::Face::Chinese => true,
+            theme::Face::Interface => scripts.chinese_ui,
+            theme::Face::Plain => false,
+        };
+        if !chinese {
+            return vec![own, &self.fallback];
+        }
+        match scripts.chinese.then(theme::chinese_faces).flatten() {
+            Some(system) if bold => vec![&system.bold, &system.regular, own, &self.fallback],
+            Some(system) => vec![&system.regular, own, &self.fallback],
+            None => vec![&self.fallback, own],
+        }
     }
     fn text(
         &self,
@@ -290,14 +329,15 @@ impl Renderer {
         centered: bool,
         color: Color32,
     ) {
-        let units: f32 = text.chars().map(|c| self.advance(c, 1., bold)).sum();
+        let faces = self.faces(text, bold);
+        let units: f32 = text.chars().map(|c| advance(&faces, c, 1.)).sum();
         let size = size.min(b.w as f32 / units.max(0.01)).max(size * 0.68);
         let mut chars: Vec<(char, f32)> = Vec::new();
         let mut width = 0.;
         for c in text.chars() {
-            let w = self.advance(c, size, bold);
+            let w = advance(&faces, c, size);
             if width + w > b.w as f32 + 0.01 {
-                let ell = self.advance('…', size, bold);
+                let ell = advance(&faces, '…', size);
                 while width + ell > b.w as f32 && !chars.is_empty() {
                     width -= chars.pop().unwrap().1;
                 }
@@ -318,7 +358,7 @@ impl Renderer {
             };
         let y = b.y as f32 + (b.h as f32 - metrics.height()) / 2. + metrics.ascent();
         for (c, advance) in chars {
-            let font = self.font(c, bold);
+            let font = font(&faces, c);
             let glyph = font
                 .glyph_id(c)
                 .with_scale_and_position(PxScale::from(size), point(x, y));

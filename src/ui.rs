@@ -96,6 +96,7 @@ impl Studio {
         } else {
             cfg.s("/ui/lang")
         });
+        apply_scripts(ctx, Scripts::of(&cfg, lang));
         let first =
             !path.exists() || (!cfg.b("/meta/setup_done") && cfg.key(cfg.engine(false)).is_empty());
         let (tx, events) = mpsc::channel();
@@ -666,17 +667,20 @@ impl Studio {
                                     Stroke::new(1.4_f32, visuals.fg_stroke.color),
                                 ));
                             })
-                            .selected_text(lang_name(match l {
+                            .selected_text(named(lang_name(match l {
                                 Lang::Ko => "ko",
                                 Lang::Ja => "ja",
                                 Lang::Zh => "zh",
                                 Lang::En => "en",
-                            }))
+                            })))
                             .show_ui(ui, |ui| {
                                 ui.set_min_width(126.);
                                 for code in ["ko", "en", "ja", "zh"] {
                                     if ui
-                                        .selectable_label(Lang::new(code) == l, lang_name(code))
+                                        .selectable_label(
+                                            Lang::new(code) == l,
+                                            named(lang_name(code)),
+                                        )
                                         .clicked()
                                     {
                                         self.set_interface_language(code);
@@ -931,18 +935,18 @@ impl Studio {
                         ui.horizontal(|ui| {
                             ui.label(label);
                             ComboBox::from_id_salt(("source-language", direction))
-                                .selected_text(if current.is_empty() {
+                                .selected_text(named(if current.is_empty() {
                                     default
                                 } else {
                                     lang_name(&current)
-                                })
+                                }))
                                 .show_ui(ui, |ui| {
                                     ui.selectable_value(&mut current, String::new(), default);
                                     for &(code, _) in LANGUAGES {
                                         ui.selectable_value(
                                             &mut current,
                                             code.into(),
-                                            lang_name(code),
+                                            named(lang_name(code)),
                                         );
                                     }
                                 });
@@ -1546,11 +1550,11 @@ impl Studio {
                 ComboBox::from_id_salt("console-mic")
                     .width((ui.available_width() - 12.).max(110.))
                     .truncate()
-                    .selected_text(if mic.is_empty() { l.auto_mic() } else { &mic })
+                    .selected_text(named(if mic.is_empty() { l.auto_mic() } else { &mic }))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut mic, String::new(), l.auto_mic());
                         for n in &self.devices.inputs {
-                            ui.selectable_value(&mut mic, n.clone(), n);
+                            ui.selectable_value(&mut mic, n.clone(), named(n));
                         }
                     });
             });
@@ -1572,17 +1576,17 @@ impl Studio {
             );
             ComboBox::from_id_salt(p)
                 .width(ui.available_width().min(240.))
-                .selected_text(lang_name(&current))
+                .selected_text(named(lang_name(&current)))
                 .show_ui(ui, |ui| {
                     for code in ["ko", "en", "ja", "zh-Hans", "zh-Hant"] {
-                        ui.selectable_value(&mut current, code.into(), lang_name(code));
+                        ui.selectable_value(&mut current, code.into(), named(lang_name(code)));
                     }
                     ui.separator();
                     for &(code, _) in LANGUAGES {
                         if crate::provider::supports_target(self.cfg.engine(inbound), code)
                             && !["ko", "en", "ja", "zh-Hans", "zh-Hant"].contains(&code)
                         {
-                            ui.selectable_value(&mut current, code.into(), lang_name(code));
+                            ui.selectable_value(&mut current, code.into(), named(lang_name(code)));
                         }
                     }
                 });
@@ -1862,6 +1866,7 @@ fn check(ui: &mut Ui, c: &mut Config, path: &str, label: &str) {
 }
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        apply_scripts(ctx, Scripts::of(&self.cfg, self.lang));
         if !self.exiting {
             self.updates
                 .tick(!self.load_error && self.cfg.b("/ui/auto_update"), ctx);
@@ -2206,16 +2211,19 @@ fn voice_controls(
         ComboBox::from_id_salt("voice_monitor")
             .width((row_width - label.rect.width() - 20.).clamp(88., 320.))
             .truncate()
-            .selected_text(if monitor.is_empty() {
+            .selected_text(named(if monitor.is_empty() {
                 l.monitor_off()
             } else {
                 monitor.as_str()
-            })
+            }))
             .show_ui(ui, |ui| {
                 ui.selectable_value(monitor, String::new(), l.monitor_off());
                 let selected = crate::setup::selected_output(outputs, monitor).to_owned();
                 for name in outputs {
-                    if ui.selectable_label(selected == *name, name).clicked() {
+                    if ui
+                        .selectable_label(selected == *name, named(name))
+                        .clicked()
+                    {
                         monitor.clone_from(name);
                     }
                 }
