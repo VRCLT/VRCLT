@@ -151,6 +151,37 @@ pub fn chinese_faces() -> Option<&'static ChineseFaces> {
         .as_ref()
 }
 
+/// Windows fonts for the scripts the bundled fonts leave out, such as Thai, Arabic,
+/// Hebrew, the Indic scripts, Burmese and Amharic. A caption in one of them drew as
+/// empty boxes. Read once and kept; a file this Windows lacks is skipped.
+pub fn world_faces() -> &'static [(FontRef<'static>, &'static [u8])] {
+    static FACES: OnceLock<Vec<(FontRef<'static>, &'static [u8])>> = OnceLock::new();
+    FACES.get_or_init(|| {
+        let Some(windows) = std::env::var_os("WINDIR") else {
+            return Vec::new();
+        };
+        let dir = std::path::PathBuf::from(windows).join("Fonts");
+        WORLD_FONTS
+            .iter()
+            .filter_map(|file| {
+                let bytes: &'static [u8] =
+                    Box::leak(std::fs::read(dir.join(file)).ok()?.into_boxed_slice());
+                Some((FontRef::try_from_slice(bytes).ok()?, bytes))
+            })
+            .collect()
+    })
+}
+/// Segoe UI (Greek, Cyrillic, Arabic, Hebrew, Armenian, Georgian, Vietnamese),
+/// Leelawadee UI (Thai, Lao, Khmer), Nirmala UI (Indic scripts and Sinhala),
+/// Myanmar Text and Ebrima (Ethiopic).
+const WORLD_FONTS: [&str; 5] = [
+    "segoeui.ttf",
+    "LeelawUI.ttf",
+    "Nirmala.ttc",
+    "mmrtext.ttf",
+    "ebrima.ttf",
+];
+
 pub fn fonts(scripts: Scripts) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let builtin = fonts.families[&FontFamily::Proportional].clone();
@@ -171,7 +202,14 @@ pub fn fonts(scripts: Scripts) -> FontDefinitions {
             fonts.font_data.insert(name.into(), data.into());
         }
     }
-    // Each stack ends with the built-in symbol fonts and the full CJK font.
+    let mut world = Vec::new();
+    for (i, (_, bytes)) in world_faces().iter().enumerate() {
+        world.push(format!("World{i}"));
+        let data = FontData::from_static(bytes);
+        fonts.font_data.insert(world[i].clone(), data.into());
+    }
+    // Each stack ends with the built-in symbol fonts, the full CJK font and the
+    // system fonts for every other script.
     let stack = |first: &[&str]| {
         let mut names: Vec<String> = Vec::new();
         for name in first
@@ -179,6 +217,7 @@ pub fn fonts(scripts: Scripts) -> FontDefinitions {
             .map(|name| name.to_string())
             .chain(builtin.iter().cloned())
             .chain(["CJK".to_owned()])
+            .chain(world.iter().cloned())
         {
             if !names.contains(&name) {
                 names.push(name);
@@ -535,6 +574,39 @@ mod tests {
     }
 
     #[test]
+    fn scripts_outside_the_bundled_fonts_use_windows_fonts() {
+        let bundled = [PRETENDARD, CJK].map(|bytes| FontRef::try_from_slice(bytes).unwrap());
+        let world = world_faces();
+        let installed = std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap()).join("Fonts");
+        for (file, sample) in [
+            ("segoeui.ttf", "مرحبا שלום Привет Γειά Việt բարև გამარჯობა"),
+            ("LeelawUI.ttf", "สวัสดีครับ ສະບາຍດີ សួស្តី"),
+            (
+                "Nirmala.ttc",
+                "नमस्ते বাংলা தமிழ் తెలుగు ಕನ್ನಡ മലയാളം ગુજરાતી ਪੰਜਾਬੀ සිංහල",
+            ),
+            ("mmrtext.ttf", "မင်္ဂလာပါ"),
+            ("ebrima.ttf", "ሰላም"),
+        ] {
+            // Server editions of Windows ship fewer fonts; a missing file is skipped there.
+            if !installed.join(file).exists() {
+                continue;
+            }
+            for ch in sample.chars().filter(|ch| !ch.is_whitespace()) {
+                let faces = bundled.iter().chain(world.iter().map(|face| &face.0));
+                assert!(
+                    faces.into_iter().any(|font| font.glyph_id(ch).0 != 0),
+                    "{ch} ({file})"
+                );
+            }
+        }
+        // The system fonts close every stack, so the bundled fonts keep drawing all they can.
+        let stack = &fonts(Scripts::default()).families[&FontFamily::Proportional];
+        let cjk = stack.iter().position(|name| name == "CJK").unwrap();
+        assert_eq!(stack.len() - cjk - 1, world.len());
+    }
+
+    #[test]
     fn settings_decide_which_chinese_is_shown() {
         let mut cfg = Config::default();
         cfg.data["outbound"]["target_language"] = "ja".into();
@@ -621,12 +693,17 @@ mod tests {
             let fonts = fonts(scripts);
             let plain = &fonts.families[&FontFamily::Proportional];
             let bold = &fonts.families[&FontFamily::Name("Heading".into())];
+            // Only the system fonts for other scripts come after the full CJK font.
+            let last_bundled = |names: &[String]| {
+                let bundled = names.iter().rev().find(|n| !n.starts_with("World"));
+                bundled.unwrap().clone()
+            };
             assert_eq!(
-                (plain[0].as_str(), plain.last().unwrap().as_str()),
+                (plain[0].as_str(), last_bundled(plain).as_str()),
                 ("Pretendard", "CJK")
             );
             assert_eq!(bold[..2], ["Bold", "Pretendard"]);
-            assert_eq!(bold.last().unwrap(), "CJK");
+            assert_eq!(last_bundled(bold), "CJK");
             assert_eq!(
                 plain,
                 &fonts.families[&FontFamily::Name("Pretendard".into())]
