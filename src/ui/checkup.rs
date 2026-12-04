@@ -70,14 +70,9 @@ impl Studio {
                 *after.data.pointer_mut(path).unwrap() = value.clone().into();
             }
         }
-        let registry = if plan.game_mic.is_some() || plan.osc {
-            Some(crate::setup::Changes::apply(
-                plan.game_mic.as_deref(),
-                plan.osc,
-            )?)
-        } else {
-            None
-        };
+        let registry = (plan.game_mic.is_some() || plan.osc)
+            .then(|| crate::setup::Changes::apply(plan.game_mic.as_deref(), plan.osc))
+            .transpose()?;
         if !local.is_empty() && !self.save(after) {
             if let Some(changed) = &registry {
                 changed.undo()?;
@@ -114,6 +109,23 @@ impl Studio {
         self.checks.undo = None;
         Ok(())
     }
+    fn propose_plan(&mut self) {
+        let plan = self.devices.plan(&self.cfg);
+        self.checks.note.clear();
+        if plan.empty() {
+            self.checks.note = self
+                .lang
+                .t(
+                    "자동으로 바꿀 항목이 없습니다.",
+                    "No automatic changes available.",
+                    "自動で変更できる項目はありません。",
+                    "没有可自动更改的项目。",
+                )
+                .into();
+        } else {
+            self.checks.preview = Some(plan);
+        }
+    }
     pub(super) fn checkup_dialog(&mut self, ctx: &Context) {
         if !self.checks.open {
             return;
@@ -121,24 +133,13 @@ impl Studio {
         let l = self.lang;
         let mut close = false;
         let modal = Modal::new(Id::new("connection-check"))
-            .frame(
-                Frame::new()
-                    .fill(PAPER)
-                    .inner_margin(22)
-                    .corner_radius(12)
-                    .stroke(Stroke::new(1_f32, LINE)),
-            )
+            .frame(card_frame().inner_margin(22).corner_radius(12))
             .show(ctx, |ui| {
                 ui.set_width((ctx.screen_rect().width() - 84.).clamp(280., 665.));
                 ui.horizontal(|ui| {
                     ui.label(bold(
                         if self.checks.finder.is_some() {
-                            l.t(
-                                "내 마이크 찾기",
-                                "Find my microphone",
-                                "マイクを探す",
-                                "查找麦克风",
-                            )
+                            l.find_mic()
                         } else {
                             l.t("설정 체크", "Setup check", "設定チェック", "设置检查")
                         },
@@ -176,7 +177,6 @@ impl Studio {
                             ui.colored_label(ALERT, &self.error);
                         }
                         ui.separator();
-                        let plan = self.devices.plan(&self.cfg);
                         ui.horizontal_wrapped(|ui| {
                             if ui
                                 .add_enabled(
@@ -193,19 +193,7 @@ impl Studio {
                                 )
                                 .clicked()
                             {
-                                self.checks.note.clear();
-                                if plan.empty() {
-                                    self.checks.note = l
-                                        .t(
-                                            "자동으로 바꿀 항목이 없습니다.",
-                                            "No automatic changes available.",
-                                            "自動で変更できる項目はありません。",
-                                            "没有可自动更改的项目。",
-                                        )
-                                        .into();
-                                } else {
-                                    self.checks.preview = Some(plan.clone());
-                                }
+                                self.propose_plan();
                             }
                             if ui
                                 .button(l.t("다시 확인", "Recheck", "再確認", "重新检查"))
@@ -263,15 +251,7 @@ impl Studio {
                                 ));
                             }
                             ui.horizontal(|ui| {
-                                if ui
-                                    .button(l.t(
-                                        "변경 적용",
-                                        "Apply changes",
-                                        "変更を適用",
-                                        "应用更改",
-                                    ))
-                                    .clicked()
-                                {
+                                if ui.button(l.apply_changes()).clicked() {
                                     self.checks.note = match self.apply_plan(&plan, ctx) {
                                         Ok(()) => l
                                             .t(
@@ -371,11 +351,7 @@ impl Studio {
                     needs
                 },
                 usable,
-                if mic.is_empty() {
-                    cfg.s("/outbound/mic_device")
-                } else {
-                    mic
-                },
+                or(mic, cfg.s("/outbound/mic_device")),
                 Fix::Mic,
             );
             if cable == Cable::Ready {
@@ -406,11 +382,7 @@ impl Studio {
                         needs
                     },
                     valid,
-                    if out.is_empty() {
-                        cfg.s("/outbound/tts_device")
-                    } else {
-                        out
-                    },
+                    or(out, cfg.s("/outbound/tts_device")),
                     Fix::Output,
                 );
                 if cfg.s("/app/mode") == "vrchat" {
@@ -540,20 +512,8 @@ impl Studio {
                             )
                             .clicked()
                         {
-                            let plan = self.devices.plan(&self.cfg);
                             self.open_checks(ctx);
-                            if !plan.empty() {
-                                self.checks.preview = Some(plan);
-                            } else {
-                                self.checks.note = l
-                                    .t(
-                                        "자동으로 바꿀 항목이 없습니다.",
-                                        "No automatic changes available.",
-                                        "自動で変更できる項目はありません。",
-                                        "没有可自动更改的项目。",
-                                    )
-                                    .into();
-                            }
+                            self.propose_plan();
                         }
                     });
                 });
@@ -635,15 +595,7 @@ impl Studio {
                         }
                     }
                     Fix::Mic => {
-                        if ui
-                            .link(l.t(
-                                "내 마이크 찾기",
-                                "Find my microphone",
-                                "マイクを探す",
-                                "查找麦克风",
-                            ))
-                            .clicked()
-                        {
+                        if ui.link(l.find_mic()).clicked() {
                             let inputs = self
                                 .devices
                                 .inputs

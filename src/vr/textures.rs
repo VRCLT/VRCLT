@@ -37,11 +37,9 @@ impl<'a> Textures<'a> {
             let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
             let mut index = -1;
             system.GetDXGIOutputInfo.unwrap()(&mut index);
-            let adapter = if index >= 0 {
-                Some(factory.EnumAdapters(index as u32)?)
-            } else {
-                None
-            };
+            let adapter = (index >= 0)
+                .then(|| factory.EnumAdapters(index as u32))
+                .transpose()?;
             let driver = if adapter.is_some() {
                 D3D_DRIVER_TYPE_UNKNOWN
             } else {

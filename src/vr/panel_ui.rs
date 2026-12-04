@@ -80,10 +80,8 @@ impl Layout {
     }
 
     pub fn hit(&self, u: f32, v: f32) -> Option<&Command> {
-        self.target(u, v).map(|(_, command)| command)
-    }
-    pub(super) fn target(&self, u: f32, v: f32) -> Option<(usize, &Command)> {
         self.target_pixel(u * self.width as f32, (1. - v) * self.height as f32)
+            .map(|(_, command)| command)
     }
     pub(super) fn target_pixel(&self, x: f32, y: f32) -> Option<(usize, &Command)> {
         self.parts

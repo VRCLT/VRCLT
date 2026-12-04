@@ -1,4 +1,4 @@
-use crate::platform;
+use crate::{labels::or, platform};
 use anyhow::{Result, ensure};
 use std::io::ErrorKind;
 use winreg::{
@@ -380,13 +380,11 @@ impl Environment {
     }
     pub fn game_mics_ready(&self) -> bool {
         self.game_mics.iter().any(Option::is_some)
-            && self.game_mics.iter().flatten().all(|name| {
-                self.was_cable_mic(if name.is_empty() {
-                    &self.default_input
-                } else {
-                    name
-                })
-            })
+            && self
+                .game_mics
+                .iter()
+                .flatten()
+                .all(|name| self.was_cable_mic(or(name, &self.default_input)))
     }
     pub fn needs_osc(&self, c: &crate::config::Config) -> bool {
         c.s("/app/mode") == "vrchat"

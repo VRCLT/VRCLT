@@ -6,6 +6,7 @@ use super::{
     wrist::{Screen, available},
 };
 use crate::{
+    config::Config,
     labels::{Lang, engine_name, lang_name},
     theme::{CANVAS, INK, LINE, MINT, MUTE, PAPER, SKY, SOFT, TEXT},
 };
@@ -96,7 +97,7 @@ impl Pointer {
     }
 }
 
-fn title(screen: Screen, l: Lang) -> &'static str {
+pub(super) fn title(screen: Screen, l: Lang) -> &'static str {
     match screen {
         Screen::Live => l.t("통역 콘솔", "Console", "通訳コンソール", "翻译控制台"),
         Screen::Captions => l.t("자막 설정", "Captions", "字幕設定", "字幕设置"),
@@ -222,8 +223,8 @@ pub fn layout(menu: &Menu, v: &View, l: Lang) -> Layout {
         ui.append_at(content, 232, 29);
         if matches!(screen, Screen::Microphones | Screen::Captions) {
             let inbound = screen == Screen::Captions;
-            let enabled = v.cfg.b(crate::config::Config::speech_filter_path(inbound));
-            let gpu = v.cfg.b(crate::config::Config::nemotron_path(inbound));
+            let enabled = v.cfg.b(Config::speech_filter_path(inbound));
+            let gpu = v.cfg.b(Config::nemotron_path(inbound));
             ui.button(
                 r(256, 420, 320, 52),
                 PAPER,
@@ -282,16 +283,8 @@ fn live(ui: &mut Layout, v: &View, l: Lang) {
         (1, 600, MINT, Icon::Captions, l.incoming()),
     ] {
         let inbound = i == 1;
-        let on = c.b(if inbound {
-            "/dashboard/subtitles_on"
-        } else {
-            "/dashboard/translation_on"
-        });
-        let code = c.s(if inbound {
-            "/inbound/target_language"
-        } else {
-            "/outbound/target_language"
-        });
+        let on = c.b(Config::switch_path(inbound));
+        let code = c.s(Config::target_path(inbound));
         let page = available(v, inbound)
             .iter()
             .position(|s| *s == code)

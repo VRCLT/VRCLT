@@ -1,3 +1,4 @@
+use eframe::egui::{Context, Id, Pos2, Rect, pos2, vec2};
 use std::{collections::HashSet, iter, mem, ptr};
 use windows_sys::Win32::{
     Foundation::*,
@@ -8,8 +9,8 @@ use windows_sys::Win32::{
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(iter::once(0)).collect()
 }
-fn console_window_id() -> eframe::egui::Id {
-    eframe::egui::Id::new("native_console_hwnd")
+fn console_window_id() -> Id {
+    Id::new("native_console_hwnd")
 }
 pub fn register_console(cc: &eframe::CreationContext<'_>) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -18,7 +19,7 @@ pub fn register_console(cc: &eframe::CreationContext<'_>) {
             .data_mut(|d| d.insert_temp(console_window_id(), handle.hwnd.get()));
     }
 }
-pub fn wake_console(ctx: &eframe::egui::Context) {
+pub fn wake_console(ctx: &Context) {
     ctx.request_repaint();
     // Winit defers normal redraw requests for a hidden window. Pump the queued VR
     // action on the console's thread without making the window visible or active.
@@ -38,9 +39,7 @@ pub fn console_size() -> [f32; 2] {
         (area.height() - 24.).clamp(540., 828.),
     ]
 }
-fn monitor_area(
-    monitor: windows_sys::Win32::Graphics::Gdi::HMONITOR,
-) -> Option<(eframe::egui::Rect, f32)> {
+fn monitor_area(monitor: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> Option<(Rect, f32)> {
     use windows_sys::Win32::{Graphics::Gdi::*, UI::HiDpi::*};
     unsafe {
         let mut info: MONITORINFO = mem::zeroed();
@@ -53,44 +52,35 @@ fn monitor_area(
         }
         let work = info.rcWork;
         let point = |x, y| {
-            eframe::egui::pos2(
+            pos2(
                 x as f32 * 96. / dx.max(1) as f32,
                 y as f32 * 96. / dy.max(1) as f32,
             )
         };
         Some((
-            eframe::egui::Rect::from_min_max(
-                point(work.left, work.top),
-                point(work.right, work.bottom),
-            ),
+            Rect::from_min_max(point(work.left, work.top), point(work.right, work.bottom)),
             dx.max(1) as f32 / 96.,
         ))
     }
 }
-pub fn primary_work_area() -> eframe::egui::Rect {
+pub fn primary_work_area() -> Rect {
     use windows_sys::Win32::Graphics::Gdi::*;
     let monitor = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
     monitor_area(monitor)
         .map(|(area, _)| area)
-        .unwrap_or_else(|| {
-            eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::vec2(1280., 736.),
-            )
-        })
+        .unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, vec2(1280., 736.)))
 }
-pub fn overlay_work_area(center: eframe::egui::Pos2) -> (eframe::egui::Rect, f32) {
+pub fn overlay_work_area(center: Pos2) -> (Rect, f32) {
     use windows_sys::Win32::Graphics::Gdi::*;
     unsafe extern "system" fn visit(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> i32 {
-        let (center, found) =
-            unsafe { &mut *(data as *mut (eframe::egui::Pos2, Option<(eframe::egui::Rect, f32)>)) };
+        let (center, found) = unsafe { &mut *(data as *mut (Pos2, Option<(Rect, f32)>)) };
         if let Some(area) = monitor_area(monitor).filter(|(r, _)| r.contains(*center)) {
             *found = Some(area);
             return 0;
         }
         1
     }
-    let mut search = (center, None::<(eframe::egui::Rect, f32)>);
+    let mut search = (center, None::<(Rect, f32)>);
     unsafe {
         EnumDisplayMonitors(
             ptr::null_mut(),

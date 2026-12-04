@@ -4,7 +4,8 @@
 # Leave api_key empty to use the GEMINI_API_KEY environment variable instead.
 provider: gemini             # gemini | qwen | openai | soniox (BOTH pipelines)
 api_key: ""                  # Gemini API key (Google AI Studio)
-model: gemini-3.5-live-translate-preview
+model: gemini-4-live-translate   # or gemini-3.5-live-translate-preview (previous model)
+config_version: 1            # written by the app; marks which upgrades already ran
 
 qwen:                        # Alibaba Cloud Model Studio (DashScope) realtime
   api_key: ""                # empty -> DASHSCOPE_API_KEY env var; keys are region-bound!
@@ -40,6 +41,10 @@ soniox:                      # Soniox streaming speech recognition + translation
                              # spoken languages are automatically identified for each direction
                              # glossary source=target pairs are supported
                              # speaker diarization is enabled; IDs are session-local
+  region: ""                 # "" = United States | eu | jp | in. A key works only in the region
+                             # of the project that issued it; a nearer region answers sooner
+  quick_endpoints: false     # true = finalize sentences sooner (Soniox's low-latency endpoint
+                             # settings); long speech is split into more, shorter sentences
   keep_speaker_context: true # preserve the session/IDs through short pauses
   speaker_context_idle_sec: 60.0 # disconnect after this much silence even in keep mode;
                                 # connected silence is billed; reconnect resets IDs
