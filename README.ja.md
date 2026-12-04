@@ -5,13 +5,13 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh.md)
 
-# VRCLT 2.1
+# VRCLT 2.2
 
 VRChat と Discord 向けの Windows 用リアルタイム通訳アプリです。自分の声の翻訳と相手の字幕をひとつのネイティブ画面で操作できます。
 
 **[Windows 版をダウンロード](https://github.com/VRCLT/VRCLT/releases/latest)** | [リリースノート](docs/releases/v2.2.0.md) | [ガイド](https://github.com/VRCLT/VRCLT/wiki)
 
-![VRCLT 2.0](docs/images/native-console-ja.png)
+![VRCLT コンソール](docs/images/native-console-ja.png)
 
 ## 使い始める
 

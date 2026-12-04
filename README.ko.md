@@ -5,13 +5,13 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh.md)
 
-# VRCLT 2.1
+# VRCLT 2.2
 
 내 말은 상대의 언어로 보내고, 상대방이 하는 말은 자막으로 읽을 수 있습니다. Windows용 통역 콘솔 한 화면에서 VRChat과 Discord의 양방향 통역을 조작합니다.
 
 **[Windows용 다운로드](https://github.com/VRCLT/VRCLT/releases/latest)** | [릴리스 노트](docs/releases/v2.2.0.md) | [사용 안내](https://github.com/VRCLT/VRCLT/wiki)
 
-![VRCLT 2.0](docs/images/native-console-ko.png)
+![VRCLT 통역 콘솔](docs/images/native-console-ko.png)
 
 ## 빠른 시작
 

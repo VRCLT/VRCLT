@@ -5,13 +5,13 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh.md)
 
-# VRCLT 2.1
+# VRCLT 2.2
 
 Live translation for VRChat and Discord on Windows. Speak into your microphone, read what other people say, and control both directions from a single native console.
 
 **[Download for Windows](https://github.com/VRCLT/VRCLT/releases/latest)** | [Release notes](docs/releases/v2.2.0.md) | [Guides](https://github.com/VRCLT/VRCLT/wiki)
 
-![VRCLT 2.0](docs/images/native-console-en.png)
+![VRCLT console](docs/images/native-console-en.png)
 
 ## Quick start
 

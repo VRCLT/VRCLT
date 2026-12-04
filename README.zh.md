@@ -5,13 +5,13 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh.md)
 
-# VRCLT 2.1
+# VRCLT 2.2
 
 适用于 VRChat 和 Discord 的 Windows 实时翻译应用。在同一个原生窗口中控制自己的语音翻译和对方发言的字幕。
 
 **[下载 Windows 版](https://github.com/VRCLT/VRCLT/releases/latest)** | [发行说明](docs/releases/v2.2.0.md) | [指南](https://github.com/VRCLT/VRCLT/wiki)
 
-![VRCLT 2.0](docs/images/native-console-zh.png)
+![VRCLT 控制台](docs/images/native-console-zh.png)
 
 ## 快速开始
 
