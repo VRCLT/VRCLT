@@ -1,17 +1,49 @@
+<div align="center">
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
   <img src="docs/brand/logo-light.svg" width="280" alt="VRCLT">
 </picture>
 
-[English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh.md)
+**面向 VRChat 和 Discord 的实时双向语音翻译**
 
-# VRCLT 2.2
+[![Release](https://img.shields.io/github/v/release/VRCLT/VRCLT?label=release&color=2ea8e6)](https://github.com/VRCLT/VRCLT/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/VRCLT/VRCLT/total?color=2ea8e6)](https://github.com/VRCLT/VRCLT/releases)
+[![Build](https://github.com/VRCLT/VRCLT/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/VRCLT/VRCLT/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea8e6)](LICENSE)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-2ea8e6)](https://github.com/VRCLT/VRCLT/releases/latest)
+[![Stars](https://img.shields.io/github/stars/VRCLT/VRCLT?style=flat&color=2ea8e6)](https://github.com/VRCLT/VRCLT/stargazers)
+
+[![下载 Windows 版](https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20Windows%20%E7%89%88-x64%20EXE%20%2F%20ZIP-192C3D?style=for-the-badge)](https://github.com/VRCLT/VRCLT/releases/latest)
+
+[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
+
+[网站](https://vrclt.github.io/) · [指南](https://github.com/VRCLT/VRCLT/wiki) · [发行说明](https://github.com/VRCLT/VRCLT/releases/latest) · [更新日志](CHANGELOG.md)
+
+![VRCLT 控制台](docs/images/native-console-zh.png)
+
+</div>
+
+# VRCLT
 
 适用于 VRChat 和 Discord 的 Windows 实时翻译应用。在同一个原生窗口中控制自己的语音翻译和对方发言的字幕。
 
-**[下载 Windows 版](https://github.com/VRCLT/VRCLT/releases/latest)** | [发行说明](docs/releases/v2.2.0.md) | [指南](https://github.com/VRCLT/VRCLT/wiki)
+## 功能
 
-![VRCLT 控制台](docs/images/native-console-zh.png)
+- **把我的话变成对方的语言。** 对着麦克风说话，译文会通过 VB-CABLE 以语音发出，并以文字显示在 VRChat 聊天框中。
+- **把对方的话变成字幕。** 对方说的话会以翻译字幕显示在控制台、可点击穿透的桌面窗口和 SteamVR 中。
+- **在头显里操作。** 通过手腕菜单和 SteamVR 仪表板，不用摘下头显就能切换语言和设置。
+- **四个引擎，使用自己的密钥。** 可选 Soniox、Gemini 4 Live Translate、Qwen LiveTranslate 或 GPT (OpenAI Realtime)。应用免费，翻译费用由所选服务收取。
+- **自动更新。** 新的正式版会在退出应用时安装。
+
+## 翻译引擎
+
+| 引擎 | 适合 | API 密钥 |
+| --- | --- | --- |
+| Soniox | 区分说话人的字幕，以及用自己声音生成的语音 | [console.soniox.com](https://console.soniox.com/) |
+| Gemini 4 Live Translate | 从免费额度开始 | [aistudio.google.com](https://aistudio.google.com/apikey) |
+| Qwen LiveTranslate | 阿里云百炼账号 | [alibabacloud.com](https://www.alibabacloud.com/product/modelstudio) |
+| GPT (OpenAI Realtime) | OpenAI 账号 | [platform.openai.com](https://platform.openai.com/api-keys) |
 
 ## 快速开始
 
@@ -46,4 +78,10 @@
 ./scripts/package_release.ps1 -SkipBuild
 ```
 
-[MIT](LICENSE) | [Third-party licenses](licenses)
+## 参与贡献
+
+欢迎在 [Issues](https://github.com/VRCLT/VRCLT/issues) 提交问题和建议。代码请向 `main` 发起拉取请求，CI 会运行 `cargo fmt --all --check` 和 Windows 测试构建。开发环境和发布流程见[开发指南](https://github.com/VRCLT/VRCLT/wiki/%E5%BC%80%E5%8F%91%E6%8C%87%E5%8D%97)和 [docs/RELEASING.md](docs/RELEASING.md)。
+
+## 许可证
+
+[MIT](LICENSE)。第三方声明见 [licenses](licenses)。VRCLT 是独立项目，与 VRChat、Discord、Valve 没有合作关系。

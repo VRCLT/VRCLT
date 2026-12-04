@@ -1,17 +1,49 @@
+<div align="center">
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
   <img src="docs/brand/logo-light.svg" width="280" alt="VRCLT">
 </picture>
 
-[English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh.md)
+**VRChat과 Discord를 위한 실시간 양방향 음성 번역**
 
-# VRCLT 2.2
+[![Release](https://img.shields.io/github/v/release/VRCLT/VRCLT?label=release&color=2ea8e6)](https://github.com/VRCLT/VRCLT/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/VRCLT/VRCLT/total?color=2ea8e6)](https://github.com/VRCLT/VRCLT/releases)
+[![Build](https://github.com/VRCLT/VRCLT/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/VRCLT/VRCLT/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea8e6)](LICENSE)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-2ea8e6)](https://github.com/VRCLT/VRCLT/releases/latest)
+[![Stars](https://img.shields.io/github/stars/VRCLT/VRCLT?style=flat&color=2ea8e6)](https://github.com/VRCLT/VRCLT/stargazers)
+
+[![Windows용 다운로드](https://img.shields.io/badge/Windows%EC%9A%A9%20%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C-x64%20EXE%20%2F%20ZIP-192C3D?style=for-the-badge)](https://github.com/VRCLT/VRCLT/releases/latest)
+
+[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
+
+[웹사이트](https://vrclt.github.io/) · [사용 안내](https://github.com/VRCLT/VRCLT/wiki) · [릴리스 노트](https://github.com/VRCLT/VRCLT/releases/latest) · [변경 기록](CHANGELOG.md)
+
+![VRCLT 통역 콘솔](docs/images/native-console-ko.png)
+
+</div>
+
+# VRCLT
 
 내 말은 상대의 언어로 보내고, 상대방이 하는 말은 자막으로 읽을 수 있습니다. Windows용 통역 콘솔 한 화면에서 VRChat과 Discord의 양방향 통역을 조작합니다.
 
-**[Windows용 다운로드](https://github.com/VRCLT/VRCLT/releases/latest)** | [릴리스 노트](docs/releases/v2.2.0.md) | [사용 안내](https://github.com/VRCLT/VRCLT/wiki)
+## 할 수 있는 일
 
-![VRCLT 통역 콘솔](docs/images/native-console-ko.png)
+- **내 말은 상대의 언어로.** 마이크에 말하면 번역이 VB-CABLE을 거쳐 목소리로 나가고, VRChat 챗박스에는 글자로 뜹니다.
+- **상대의 말은 자막으로.** 상대가 하는 말이 콘솔, 클릭이 통과하는 데스크톱 창, SteamVR 안에 번역 자막으로 나타납니다.
+- **헤드셋 안에서 조작.** 손목 메뉴와 SteamVR 대시보드에서 헤드셋을 벗지 않고 언어와 설정을 바꿉니다.
+- **엔진 네 가지, 키는 내 것으로.** Soniox, Gemini 4 Live Translate, Qwen LiveTranslate, GPT (OpenAI Realtime) 중에서 고릅니다. 앱은 무료이고 번역 요금은 고른 서비스가 청구합니다.
+- **자동 업데이트.** 새 정식 버전은 앱을 종료할 때 설치됩니다.
+
+## 번역 엔진
+
+| 엔진 | 이럴 때 | API 키 |
+| --- | --- | --- |
+| Soniox | 화자를 구분한 자막, 내 목소리로 만든 음성 | [console.soniox.com](https://console.soniox.com/) |
+| Gemini 4 Live Translate | 무료 등급으로 시작 | [aistudio.google.com](https://aistudio.google.com/apikey) |
+| Qwen LiveTranslate | Alibaba Cloud Model Studio 계정 | [alibabacloud.com](https://www.alibabacloud.com/product/modelstudio) |
+| GPT (OpenAI Realtime) | OpenAI 계정 | [platform.openai.com](https://platform.openai.com/api-keys) |
 
 ## 빠른 시작
 
@@ -46,4 +78,10 @@ Windows x64에서 Rust stable MSVC, Visual Studio C++ 빌드 도구, CMake, libc
 ./scripts/package_release.ps1 -SkipBuild
 ```
 
-[MIT](LICENSE) | [Third-party licenses](licenses)
+## 기여하기
+
+버그 제보와 제안은 [Issues](https://github.com/VRCLT/VRCLT/issues)로 보내 주세요. 코드는 `main`으로 풀 리퀘스트를 열면 CI가 `cargo fmt --all --check`와 Windows 테스트 빌드를 돌립니다. 개발 환경과 릴리스 절차는 [개발 가이드](https://github.com/VRCLT/VRCLT/wiki/%EA%B0%9C%EB%B0%9C-%EA%B0%80%EC%9D%B4%EB%93%9C)와 [docs/RELEASING.md](docs/RELEASING.md)에 있습니다.
+
+## 라이선스
+
+[MIT](LICENSE). 서드파티 고지는 [licenses](licenses)에 있습니다. VRCLT는 독립 프로젝트이며 VRChat, Discord, Valve와 제휴 관계가 아닙니다.
