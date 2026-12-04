@@ -7,6 +7,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Release artifacts are attached to [GitHub Releases](https://github.com/VRCLT/VRCLT/releases)
 as a Windows x64 executable and a ZIP, each with its SHA-256 checksum.
 
+## [2.2.1] - 2026-12-05
+
+- The end of your own sentence is no longer dropped while someone else is speaking. The echo guard, which keeps game audio in the microphone from being translated, discarded every microphone frame below its barge-in level for 1.2 seconds after other speech, including the quiet syllables and endings of your own words. Once your voice has opened a turn, quieter sound now passes for one second after your last clearly audible frame.
+- Captions and names in scripts outside the bundled fonts are drawn with Windows fonts instead of empty boxes: Segoe UI (Arabic, Hebrew, Greek, Cyrillic, Armenian, Georgian, Vietnamese), Leelawadee UI (Thai, Lao, Khmer), Nirmala UI (the Indic scripts and Sinhala), Myanmar Text and Ebrima (Ethiopic). There is still no text shaping: Arabic and Hebrew letters are unjoined and run left to right, and some Indic and Burmese combinations appear separated.
+
 ## [2.2.0] - 2026-12-04
 
 - Gemini uses **Gemini 4 Live Translate** (`gemini-4-live-translate`). With the same sentence the first translated words arrived about 1.9 seconds after speech began, against about 3.4 seconds with Gemini 3.5 Live Translate. Gemini 3.5 stays selectable under **Connections → Caption engine and advanced options**. Settings saved by earlier versions move to Gemini 4 once (`config_version` records it), and a later choice of 3.5 is kept. Cantonese still uses the conversational Gemini model.

@@ -9,7 +9,7 @@
 
 VRChat と Discord 向けの Windows 用リアルタイム通訳アプリです。自分の声の翻訳と相手の字幕をひとつのネイティブ画面で操作できます。
 
-**[Windows 版をダウンロード](https://github.com/VRCLT/VRCLT/releases/latest)** | [リリースノート](docs/releases/v2.2.0.md) | [ガイド](https://github.com/VRCLT/VRCLT/wiki)
+**[Windows 版をダウンロード](https://github.com/VRCLT/VRCLT/releases/latest)** | [リリースノート](docs/releases/v2.2.1.md) | [ガイド](https://github.com/VRCLT/VRCLT/wiki)
 
 ![VRCLT 2.0](docs/images/native-console-ja.png)
 

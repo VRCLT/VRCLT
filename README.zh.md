@@ -9,7 +9,7 @@
 
 适用于 VRChat 和 Discord 的 Windows 实时翻译应用。在同一个原生窗口中控制自己的语音翻译和对方发言的字幕。
 
-**[下载 Windows 版](https://github.com/VRCLT/VRCLT/releases/latest)** | [发行说明](docs/releases/v2.2.0.md) | [指南](https://github.com/VRCLT/VRCLT/wiki)
+**[下载 Windows 版](https://github.com/VRCLT/VRCLT/releases/latest)** | [发行说明](docs/releases/v2.2.1.md) | [指南](https://github.com/VRCLT/VRCLT/wiki)
 
 ![VRCLT 2.0](docs/images/native-console-zh.png)
 

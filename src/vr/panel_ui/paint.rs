@@ -310,14 +310,18 @@ impl Renderer {
             theme::Face::Interface => scripts.chinese_ui,
             theme::Face::Plain => false,
         };
-        if !chinese {
-            return vec![own, &self.fallback];
-        }
-        match scripts.chinese.then(theme::chinese_faces).flatten() {
-            Some(system) if bold => vec![&system.bold, &system.regular, own, &self.fallback],
-            Some(system) => vec![&system.regular, own, &self.fallback],
-            None => vec![&self.fallback, own],
-        }
+        let mut faces = if !chinese {
+            vec![own, &self.fallback]
+        } else {
+            match scripts.chinese.then(theme::chinese_faces).flatten() {
+                Some(system) if bold => vec![&system.bold, &system.regular, own, &self.fallback],
+                Some(system) => vec![&system.regular, own, &self.fallback],
+                None => vec![&self.fallback, own],
+            }
+        };
+        // Scripts none of these hold, such as Thai or Arabic in a language name.
+        faces.extend(theme::world_faces().iter().map(|face| &face.0));
+        faces
     }
     fn text(
         &self,
