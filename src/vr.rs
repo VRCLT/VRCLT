@@ -514,7 +514,7 @@ fn render(
                 if sub != 0
                     && let Some(lane) = &view.routes[1]
                 {
-                    lane.wake_vr_on_caption(&caption_thread);
+                    lane.wake_on_caption(&caption_thread);
                 }
                 let config_size = Size::configured(c);
                 if saved_size != config_size {

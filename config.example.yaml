@@ -4,7 +4,8 @@
 # Leave api_key empty to use the GEMINI_API_KEY environment variable instead.
 provider: gemini             # gemini | qwen | openai | soniox (BOTH pipelines)
 api_key: ""                  # Gemini API key (Google AI Studio)
-model: gemini-3.5-live-translate-preview
+model: gemini-4-live-translate   # or gemini-3.5-live-translate-preview (previous model)
+config_version: 1            # written by the app; marks which upgrades already ran
 
 qwen:                        # Alibaba Cloud Model Studio (DashScope) realtime
   api_key: ""                # empty -> DASHSCOPE_API_KEY env var; keys are region-bound!

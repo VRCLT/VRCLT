@@ -370,7 +370,12 @@ pub fn choice(
     }
     resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
-pub fn engines(ui: &mut Ui, selected: &str, l: crate::labels::Lang) -> Option<&'static str> {
+pub fn engines(
+    ui: &mut Ui,
+    selected: &str,
+    gemini: &str,
+    l: crate::labels::Lang,
+) -> Option<&'static str> {
     let mut picked = None;
     ui.columns(4, |cols| {
         for (col, (id, name, model, tag)) in cols.iter_mut().zip([
@@ -383,7 +388,7 @@ pub fn engines(ui: &mut Ui, selected: &str, l: crate::labels::Lang) -> Option<&'
             (
                 "gemini",
                 "Gemini",
-                "3.5 Live Translate",
+                gemini,
                 l.t("무료 추천", "Free tier", "無料枠", "免费推荐"),
             ),
             ("qwen", "Qwen", "LiveTranslate", ""),

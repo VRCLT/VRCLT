@@ -225,7 +225,7 @@ pub async fn listen(
                     };
                     if let Some(a) = a {
                         let _ = tx.send(a);
-                        ctx.request_repaint();
+                        crate::platform::wake_console(&ctx);
                     }
                 }
             }

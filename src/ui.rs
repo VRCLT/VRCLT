@@ -3,7 +3,7 @@ mod subtitles;
 mod updates;
 use crate::{
     audio,
-    config::{Config, ENGINES},
+    config::{Config, ENGINES, GEMINI_MODELS},
     labels::{LANGUAGES, Lang, engine_name, lang_name},
     osc::{self, Action},
     platform,
@@ -831,7 +831,8 @@ impl Studio {
     }
     fn engine_form(&mut self, ui: &mut Ui) {
         let l = self.lang;
-        if let Some(p) = engines(ui, self.draft.engine(false), l) {
+        let picked = engines(ui, self.draft.engine(false), self.draft.gemini_model(), l);
+        if let Some(p) = picked {
             self.draft.data["provider"] = p.into();
         }
         let message = match self.draft.engine(false) {
@@ -953,6 +954,19 @@ impl Studio {
                         });
                         self.draft.data[direction]["source_language"] = current.into();
                     }
+                }
+                if p == "gemini" || inbound == "gemini" {
+                    let model = self.draft.s("/model").to_owned();
+                    ComboBox::from_id_salt("gemini-model")
+                        .selected_text(format!("Gemini {}", self.draft.gemini_model()))
+                        .show_ui(ui, |ui| {
+                            for (id, name) in GEMINI_MODELS {
+                                let name = format!("Gemini {name}");
+                                if ui.selectable_label(model == id, name).clicked() {
+                                    self.draft.data["model"] = id.into();
+                                }
+                            }
+                        });
                 }
                 if p == "qwen" || inbound == "qwen" {
                     let model = self.draft.s("/qwen/model").to_owned();
@@ -1320,7 +1334,7 @@ impl Studio {
         });
         self.checklist(ui, ctx);
         ui.label(bold(l.step(1), 16.));
-        if let Some(p) = engines(ui, self.cfg.engine(false), l) {
+        if let Some(p) = engines(ui, self.cfg.engine(false), self.cfg.gemini_model(), l) {
             self.setup_page(1);
             self.draft.data["provider"] = p.into();
             self.error.clear();

@@ -325,7 +325,7 @@ pub struct Lane {
     voice_volume: AtomicU32,
     pub last_voice: Mutex<Option<Instant>>,
     pub captions: Mutex<Transcript>,
-    vr_caption_thread: Mutex<std::sync::Weak<thread::Thread>>,
+    caption_threads: Mutex<Vec<std::sync::Weak<thread::Thread>>>,
     pub phase: Mutex<Phase>,
     pub capture: Mutex<Phase>,
     pub issue: Mutex<String>,
@@ -360,7 +360,7 @@ impl Lane {
             voice_volume: AtomicU32::new(100),
             last_voice: Mutex::default(),
             captions: Mutex::default(),
-            vr_caption_thread: Mutex::default(),
+            caption_threads: Mutex::default(),
             phase: Mutex::new(Phase::Listening),
             capture: Mutex::new(Phase::Opening),
             issue: Mutex::default(),
@@ -380,12 +380,17 @@ impl Lane {
     pub fn repaint(&self) {
         self.ctx.request_repaint();
     }
-    pub fn wake_vr_on_caption(&self, worker: &Arc<thread::Thread>) {
-        *self.vr_caption_thread.lock() = Arc::downgrade(worker);
+    /// Unparks `worker` on every caption change for as long as that thread lives.
+    pub fn wake_on_caption(&self, worker: &Arc<thread::Thread>) {
+        let mut threads = self.caption_threads.lock();
+        threads.retain(|t| t.upgrade().is_some_and(|t| !Arc::ptr_eq(&t, worker)));
+        threads.push(Arc::downgrade(worker));
     }
     fn caption_changed(&self) {
-        if let Some(worker) = self.vr_caption_thread.lock().upgrade() {
-            worker.unpark();
+        for worker in self.caption_threads.lock().iter() {
+            if let Some(worker) = worker.upgrade() {
+                worker.unpark();
+            }
         }
         self.repaint();
     }
@@ -793,7 +798,7 @@ mod tests {
             tx.send(worker).unwrap();
         });
         let worker = rx.recv().unwrap();
-        lane.wake_vr_on_caption(&worker);
+        lane.wake_on_caption(&worker);
         lane.fragment(true, "Hello", "2");
         rx.recv_timeout(Duration::from_secs(1))
             .expect("caption must wake a parked VR renderer");

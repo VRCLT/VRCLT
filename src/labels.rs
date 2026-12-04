@@ -138,7 +138,7 @@ impl Lang {
 pub fn engine_name(p: &str) -> &'static str {
     match p {
         "soniox" => "Soniox",
-        "gemini" => "Gemini 3.5 Live Translate",
+        "gemini" => "Gemini Live Translate",
         "openai" => "GPT Realtime (OpenAI)",
         _ => "Qwen LiveTranslate",
     }

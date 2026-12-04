@@ -721,6 +721,12 @@ impl Turn {
         Ok(())
     }
 }
+/// Whether a tick without speech is filled with silence. Speech that has ended is
+/// padded at once, so the service hears the pause without a hole in the stream. An
+/// empty tick in the middle of speech is a capture hiccup and gets a moment to recover.
+fn pads_now(voice_age: Option<Duration>, turn_end: Duration, since_audio: Duration) -> bool {
+    voice_age.is_none_or(|age| age > turn_end) || since_audio >= Duration::from_millis(250)
+}
 async fn stream(
     c: &Config,
     p: &str,
@@ -783,6 +789,15 @@ async fn stream(
                 if kind == "error" && text(&v["error"], "message").contains("still processing") {
                     continue;
                 }
+                // Gemini translates on the clock of the audio it receives: when the input
+                // stops, the rest of the sentence waits for the next one. Keep the silence
+                // going until the translation itself has gone quiet.
+                if gemini_turn_open
+                    && !text(&v["serverContent"]["outputTranscription"], "text").is_empty()
+                    && last_real.elapsed() < Duration::from_secs(20)
+                {
+                    padding_left = max_padding;
+                }
                 if p == "gemini" && v["serverContent"]["turnComplete"] == true {
                     gemini_turn_open = false;
                     padding_left = Duration::ZERO;
@@ -802,7 +817,9 @@ async fn stream(
                     padding_left = max_padding;
                     gemini_turn_open = p == "gemini";
                     Some(audio_packet(p, pcm))
-                } else if !padding_left.is_zero() && last_real.elapsed() >= Duration::from_millis(250) {
+                } else if !padding_left.is_zero()
+                    && pads_now(voice.map(|v| v.elapsed()), turn_end, last_real.elapsed())
+                {
                     padding_left = padding_left.saturating_sub(duration);
                     if let (Some(audio), Message::Binary(bytes)) = (&mut turn.audio, &silence) {
                         audio.samples += (bytes.len() / 2) as u64;
@@ -859,11 +876,41 @@ async fn speech(
     mut rx: mpsc::Receiver<Option<String>>,
     url: &str,
 ) -> Result<()> {
-    while let Some(first) = rx.recv().await {
-        let Some(first) = first else { continue };
+    // Connecting takes longer than the first audio does, so one connection is opened
+    // ahead of the first sentence and serves every sentence of the session.
+    let mut standby = connect(url, "soniox", key).await.ok();
+    loop {
+        let first = loop {
+            let closed = async {
+                match &mut standby {
+                    Some(ws) => !matches!(ws.next().await, Some(Ok(m)) if !m.is_close()),
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                biased;
+                part = rx.recv() => match part {
+                    Some(Some(text)) => break text,
+                    Some(None) => {}
+                    None => return Ok(()),
+                },
+                closed = closed => if closed {
+                    standby = connect(url, "soniox", key).await.ok();
+                },
+                // The service closes a connection that stays silent for about 40 seconds.
+                _ = tokio::time::sleep(Duration::from_secs(20)) => if let Some(ws) = &mut standby
+                    && ws.send(message(json!({"keep_alive": true}))).await.is_err()
+                {
+                    standby = None;
+                },
+            }
+        };
+        let mut ws = match standby.take() {
+            Some(ws) => ws,
+            None => connect(url, "soniox", key).await?,
+        };
         let utterance = async {
-            let ws = connect(url, "soniox", key).await?;
-            let (mut sink, mut source) = ws.split();
+            let (mut sink, mut source) = (&mut ws).split();
             let id = "vrclt";
             sink.send(message(json!({
                 "model": c.s("/soniox/tts_model"), "language": target(c, "soniox", l.inbound),
@@ -913,8 +960,8 @@ async fn speech(
             Ok::<_, anyhow::Error>(())
         };
         timeout(Duration::from_secs(90), utterance).await??;
+        standby = Some(ws);
     }
-    Ok(())
 }
 #[cfg(test)]
 mod tests {
@@ -1108,27 +1155,33 @@ mod tests {
         }
     }
     #[tokio::test]
-    async fn soniox_speech_drains_last_odd_sized_audio_packet() {
+    async fn soniox_speech_reuses_one_connection_and_drains_odd_sized_audio_packets() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
         let server = tokio::spawn(async move {
+            // Only one connection is ever accepted: a second sentence that reconnected
+            // would wait here until the test times out.
             let (s, _) = listener.accept().await.unwrap();
             let mut ws = tokio_tungstenite::accept_async(s).await.unwrap();
-            for _ in 0..3 {
-                assert!(ws.next().await.unwrap().is_ok());
-            }
-            for v in [
-                json!({"stream_id":"vrclt","audio":"AQ=="}),
-                json!({"stream_id":"vrclt","audio":"Ag==","audio_end":true}),
-                json!({"stream_id":"vrclt","terminated":true}),
-            ] {
-                ws.send(message(v)).await.unwrap();
+            for _sentence in 0..2 {
+                for _ in 0..3 {
+                    assert!(ws.next().await.unwrap().is_ok());
+                }
+                for v in [
+                    json!({"stream_id":"vrclt","audio":"AQ=="}),
+                    json!({"stream_id":"vrclt","audio":"Ag==","audio_end":true}),
+                    json!({"stream_id":"vrclt","terminated":true}),
+                ] {
+                    ws.send(message(v)).await.unwrap();
+                }
             }
         });
         let lane = Lane::new(false, 16000, true, Default::default(), None);
         let (tx, rx) = mpsc::channel(8);
-        tx.send(Some("hello".into())).await.unwrap();
-        tx.send(None).await.unwrap();
+        for sentence in ["hello", "again"] {
+            tx.send(Some(sentence.into())).await.unwrap();
+            tx.send(None).await.unwrap();
+        }
         drop(tx);
         timeout(
             Duration::from_secs(3),
@@ -1138,7 +1191,61 @@ mod tests {
         .unwrap()
         .unwrap();
         server.await.unwrap();
-        assert_eq!(lane.tts.drain(), [1, 2]);
+        assert_eq!(lane.tts.drain(), [1, 2, 1, 2]);
+    }
+    #[tokio::test]
+    async fn gemini_keeps_feeding_silence_while_the_translation_is_still_arriving() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+        let lane = Lane::new(false, 16000, true, Default::default(), None);
+        let server = async {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            let started = Instant::now();
+            let mut fragments = 0;
+            // The speech is one packet long, so plain padding would end the stream after
+            // 2.5 seconds. Fragments at 1 and 2 seconds must hold it open well past that.
+            while started.elapsed() < Duration::from_millis(3400) {
+                if let Ok(Some(packet)) = timeout(Duration::from_millis(50), ws.next()).await {
+                    let v = event(packet.unwrap()).unwrap().unwrap();
+                    assert!(
+                        v["realtime_input"]["audioStreamEnd"].is_null(),
+                        "the stream ended while the translation was still arriving"
+                    );
+                }
+                if fragments < 2 && started.elapsed() >= Duration::from_secs(fragments + 1) {
+                    fragments += 1;
+                    let text = json!({"serverContent":{"outputTranscription":{"text":"조각"}}});
+                    ws.send(message(text)).await.unwrap();
+                }
+            }
+            ws.send(message(json!({"goAway":{}}))).await.unwrap();
+        };
+        let client = async {
+            let mut c = Config::default();
+            c.data["audio"]["turn_end_silence_sec"] = 0.05.into();
+            let mut ws = connect(&endpoint, "gemini", "fixture").await.unwrap();
+            *lane.last_voice.lock() = Some(Instant::now());
+            lane.input.push(&[1, 2]);
+            let (tx, _rx) = mpsc::channel(4);
+            stream(&c, "gemini", &lane, false, &mut ws, tx, &mut None)
+                .await
+                .unwrap();
+        };
+        timeout(Duration::from_secs(6), async {
+            tokio::join!(server, client);
+        })
+        .await
+        .unwrap();
+        assert_eq!(lane.captions.lock().pending[0].caption.text, "조각조각");
+    }
+    #[test]
+    fn ended_speech_is_padded_at_once_and_a_capture_hiccup_waits() {
+        let (ms, turn_end) = (Duration::from_millis, Duration::from_millis(350));
+        assert!(pads_now(Some(ms(400)), turn_end, ms(50)));
+        assert!(pads_now(None, turn_end, ms(0)));
+        assert!(!pads_now(Some(ms(100)), turn_end, ms(100)));
+        assert!(pads_now(Some(ms(100)), turn_end, ms(250)));
     }
     #[test]
     fn soniox_matches_delayed_translations_to_spoken_languages_and_accepts_real_repetitions() {
@@ -1270,11 +1377,18 @@ mod tests {
             assert!(opts.get("language_hints").is_none());
             assert_eq!(opts["enable_language_identification"], true);
         }
+        let gemini = setup(&c, "gemini", false, true).unwrap();
+        assert_eq!(gemini["setup"]["model"], "models/gemini-4-live-translate");
         assert_eq!(
-            setup(&c, "gemini", false, true).unwrap()["setup"]["generationConfig"]["translationConfig"]
-                ["target_language_code"],
+            gemini["setup"]["generationConfig"]["translationConfig"]["target_language_code"],
             "ja"
         );
+        // Cantonese is outside the translation models, so it uses the conversational one.
+        c.data["outbound"]["target_language"] = "yue".into();
+        let cantonese = setup(&c, "gemini", false, true).unwrap();
+        assert_eq!(cantonese["setup"]["model"], "models/gemini-3.8-live");
+        assert!(cantonese["setup"]["generationConfig"]["translationConfig"].is_null());
+        c.data["outbound"]["target_language"] = "ja".into();
         assert_eq!(
             setup(&c, "soniox", true, false).unwrap()["enable_speaker_diarization"],
             true
@@ -1424,6 +1538,72 @@ mod tests {
         ensure!(
             *lane.phase.lock() == Phase::Listening,
             "Session did not return to idle"
+        );
+        Ok(())
+    }
+    /// Speaks a recording into a real session and prints when each caption change and the
+    /// translated voice arrive, so end-of-sentence handling can be timed per engine.
+    #[tokio::test]
+    #[ignore = "Uses a real session with the saved key: VRCLT_LIVE_PCM (16 kHz mono speech), optional VRCLT_LIVE_ENGINE, _MODEL, _TARGET, _SENTENCES, _LISTEN_SEC"]
+    async fn live_session_delivers_the_whole_translation() -> Result<()> {
+        let var = |name: &str, default: &str| std::env::var(name).unwrap_or(default.into());
+        let pcm = std::fs::read(std::env::var_os("VRCLT_LIVE_PCM").context("Missing speech")?)?;
+        let mut cfg = Config::load(&Config::path())?;
+        cfg.data["provider"] = var("VRCLT_LIVE_ENGINE", "gemini").into();
+        cfg.data["outbound"]["target_language"] = var("VRCLT_LIVE_TARGET", "ko").into();
+        cfg.data["outbound"]["glossary"] = "".into();
+        if let Ok(model) = std::env::var("VRCLT_LIVE_MODEL") {
+            cfg.data["model"] = model.into();
+        }
+        let listen = Duration::from_secs_f64(var("VRCLT_LIVE_LISTEN_SEC", "9").parse()?);
+        let lane = Arc::new(Lane::new(false, 16000, true, Default::default(), None));
+        let session = tokio::spawn(supervise(cfg, lane.clone(), true));
+        for sentence in 1..=var("VRCLT_LIVE_SENTENCES", "1").parse::<u32>()? {
+            let start = Instant::now();
+            for (i, frame) in pcm.chunks(512).enumerate() {
+                *lane.last_voice.lock() = Some(Instant::now());
+                lane.input.push(frame);
+                lane.wake.notify_one();
+                let next = start + Duration::from_millis(16) * (i as u32 + 1);
+                tokio::time::sleep_until(next.into()).await;
+            }
+            let spoken = Instant::now();
+            let at = |t: Instant| t.duration_since(spoken).as_secs_f64();
+            let (mut shown, mut first_voice, mut last_voice) = (String::new(), None, None);
+            while spoken.elapsed() < listen {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                let t = lane.captions.lock();
+                let rows = t.history.iter().map(|r| &r.caption);
+                let text: String = rows
+                    .chain(t.pending.iter().map(|r| &r.caption))
+                    .map(|c| c.text.as_str())
+                    .collect();
+                drop(t);
+                if text != shown {
+                    println!("sentence {sentence} {:+.2}s: {text}", at(Instant::now()));
+                    shown = text;
+                }
+                let audio = lane.tts.drain();
+                let samples = audio
+                    .chunks_exact(2)
+                    .map(|b| i16::from_le_bytes([b[0], b[1]]));
+                if samples.map(|v| v.unsigned_abs()).max() > Some(400) {
+                    first_voice.get_or_insert(Instant::now());
+                    last_voice = Some(Instant::now());
+                }
+            }
+            println!(
+                "sentence {sentence}: translated voice from {:+.2?}s to {:+.2?}s after the speech ended",
+                first_voice.map(at),
+                last_voice.map(at)
+            );
+        }
+        session.abort();
+        let issue = lane.issue.lock().clone();
+        ensure!(issue.is_empty(), "Session failed: {issue}");
+        ensure!(
+            !lane.captions.lock().history.is_empty(),
+            "No finished caption"
         );
         Ok(())
     }

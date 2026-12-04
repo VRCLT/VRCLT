@@ -77,7 +77,7 @@ impl Hotkeys {
                     if RegisterHotKey(ptr::null_mut(), i as i32 + 1, *m, *k) == 0 {
                         let _ =
                             tx.send(Action::Warning(format!("Hotkey unavailable ({}).", i + 1)));
-                        ctx.request_repaint();
+                        platform::wake_console(&ctx);
                     }
                 }
             }
@@ -108,7 +108,7 @@ impl Hotkeys {
                     continue;
                 };
                 let _ = tx.send(a);
-                ctx.request_repaint();
+                platform::wake_console(&ctx);
             }
             for id in 1..=3 {
                 UnregisterHotKey(ptr::null_mut(), id);
