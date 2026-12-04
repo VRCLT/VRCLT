@@ -20,15 +20,21 @@ and anchors. This prevents a cached older language page from reappearing.
 The Traditional Chinese page currently uses the app's Simplified Chinese screenshots
 and guide, explicitly labeled as such; it does not add a new app UI locale.
 
-The editorial layout uses a cool gray paper surface, blue-gray product plates,
-large headlines and actual app screenshots. Noto Sans CJK is self-hosted as
-two small WOFF2 subsets under `assets/`, with its OFL license alongside them.
-After adding new translated text, refresh those subsets with
+The page is designed as a synced-lyrics screen: a fixed colour field drifts behind
+very large bold lines, the line crossing the middle of the window is lit and the
+others wait dimmed, and translations sit under their lines in lime. The headline is
+filled from left to right on load and the same two sentences then arrive under it in
+the other languages. `PRODUCT.md` and `DESIGN.md` record the product facts and the
+visual system; `.impeccable/surfaces/` holds the page's direction contract.
+Noto Sans CJK is self-hosted as two small WOFF2 subsets under `assets/`, with its OFL
+license alongside them. After changing any copy, refresh those subsets with
 `scripts/make_site_fonts.py` (build-time dependency: fonttools and brotli).
 
-Section entrances use IntersectionObserver once per section. Gallery changes,
-menus and buttons have short transitions. The site respects reduced-motion
-preferences, including changes during a visit; content remains visible without JS.
+Korean copy is written first; the other four languages translate it. Motion is an
+enhancement: without JavaScript every line is lit and the gallery shows all screens,
+and with reduced motion the ground stands still, lines stay lit, the headline does
+not animate and the system pointer is kept. The custom pointer (a dot and a ring
+whose bars bounce with its speed) exists only for fine pointers.
 
 Content comes from `content.json`; `config.json` holds the canonical URL.
 Downloads link to the latest public

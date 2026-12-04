@@ -25,19 +25,20 @@ SCREENSHOT_LOCALES = ("en", "ko", "ja", "zh")
 
 
 def social_image(assets: Path) -> None:
-    canvas = Image.new("RGB", (1200, 630), "#192C3D")
+    canvas = Image.new("RGB", (1200, 630), "#170B36")
     logo = Image.open(ROOT / "docs" / "brand" / "logo-dark.png").convert("RGBA")
     logo.thumbnail((748, 220), Image.Resampling.LANCZOS)
     canvas.paste(logo, (80, 100), logo)
     draw = ImageDraw.Draw(canvas)
     font = ROOT / "assets" / "fonts" / "PretendardJP-Regular.otf"
-    draw.text((92, 370), "Real-time voice translation and subtitles",
-              font=ImageFont.truetype(str(font), 45), fill="#F5F3ED")
-    draw.text((94, 465), "VRChat  /  Discord  /  Windows",
-              font=ImageFont.truetype(str(font), 23), fill="#8CC8F2")
+    bold = ROOT / "assets" / "fonts" / "PretendardJP-Bold.otf"
+    draw.text((92, 340), "You talk. I’ll translate.",
+              font=ImageFont.truetype(str(bold), 62), fill="#FFFFFF")
+    draw.text((94, 440), "Live voice translation and captions for VRChat and Discord",
+              font=ImageFont.truetype(str(font), 27), fill="#C8FF4F")
     canvas.save(assets / "social.png", optimize=True)
     icon = Image.open(ROOT / "docs" / "brand" / "icon-1024.png").convert("RGBA")
-    touch = Image.new("RGB", (180, 180), "#192C3D")
+    touch = Image.new("RGB", (180, 180), "#170B36")
     icon = icon.resize((180, 180), Image.Resampling.LANCZOS)
     touch.paste(icon, (0, 0), icon)
     touch.save(assets / "apple-touch-icon.png", optimize=True)
@@ -144,6 +145,15 @@ def main() -> None:
                       siteUrl=html.escape(site_url, quote=True), canonical=html.escape(site_url + f"{locale}/", quote=True),
                       docsUrl="https://github.com/VRCLT/VRCLT/blob/main/" +
                       ("README.md" if locale == "en" else f"README.{image_locale}.md"))
+        # Under the headline the same two sentences arrive in the other languages.
+        # Simplified and Traditional Chinese read alike here, so each page shows one.
+        others = [code for code in ("en", "ja", "ko", "zh-hant" if locale == "zh-hant" else "zh")
+                  if code != locale]
+        echoes = [{"lang": content[code]["lang"], "a": content[code]["hero1"], "b": content[code]["hero2"]}
+                  for code in others]
+        values.update(echoLang=echoes[0]["lang"], echo1=html.escape(echoes[0]["a"]),
+                      echo2=html.escape(echoes[0]["b"]),
+                      heroEchoes=html.escape(json.dumps(echoes, ensure_ascii=False), quote=True))
         values["languageLinks"] = "".join(
             f'<a href="{base}{code}/?v={site_version}" data-language="{code}" lang="{content[code]["lang"]}"'
             f' hreflang="{content[code]["lang"]}"' + (' aria-current="page"' if code == locale else '') +

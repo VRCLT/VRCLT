@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "site/index.html"
+        ],
+        "createdAt": "2026-12-04T16:34:48.458Z",
+        "reason": "detector evidence: the template links its stylesheet through {{base}} placeholders, so no CSS resolves and every role reads 16px; the built page build/site/ko/index.html reports no findings"
+      }
+    ]
+  }
+}

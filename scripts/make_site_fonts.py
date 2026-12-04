@@ -27,7 +27,8 @@ def main() -> None:
         font = TTFont(FONTS / f"NotoSansCJKkr-{weight}.otf")
         missing = set(map(ord, text)) - set(font.getBestCmap())
         # Arrows and decorative symbols can use the system font fallback.
-        missing -= set(map(ord, "↓↗→·—⌄"))
+        # So can the invisible break opportunity and the no-break space in the copy.
+        missing -= set(map(ord, "↓↗→·—⌄\u200b\u00a0"))
         assert not missing, f"Missing characters: {missing}"
         options = subset.Options()
         options.flavor = "woff2"

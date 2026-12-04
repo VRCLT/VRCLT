@@ -1,0 +1,536 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-04T16:36:53+00:00",
+  "title": "Design System: VRCLT site",
+  "extensions": {
+    "colorMeta": {
+      "lime": {
+        "role": "primary",
+        "displayName": "Caption lime",
+        "canonical": "#c8ff4f",
+        "tonalRamp": [
+          "oklch(15% 0.038 125)",
+          "oklch(26% 0.066 125)",
+          "oklch(38% 0.095 125)",
+          "oklch(50% 0.125 125)",
+          "oklch(61% 0.153 125)",
+          "oklch(72% 0.174 125)",
+          "oklch(84% 0.123 125)",
+          "oklch(95% 0.062 125)"
+        ]
+      },
+      "lime-hover": {
+        "role": "primary",
+        "displayName": "Lime, hover",
+        "canonical": "#dcff8a",
+        "tonalRamp": [
+          "oklch(15% 0.037 123)",
+          "oklch(26% 0.064 123)",
+          "oklch(38% 0.092 123)",
+          "oklch(50% 0.123 123)",
+          "oklch(61% 0.149 123)",
+          "oklch(72% 0.126 123)",
+          "oklch(84% 0.089 123)",
+          "oklch(95% 0.045 123)"
+        ]
+      },
+      "pink": {
+        "role": "secondary",
+        "displayName": "Speaker pink",
+        "canonical": "#ffa8ec",
+        "tonalRamp": [
+          "oklch(15% 0.067 336)",
+          "oklch(26% 0.115 336)",
+          "oklch(38% 0.159 336)",
+          "oklch(50% 0.176 336)",
+          "oklch(61% 0.176 336)",
+          "oklch(72% 0.150 336)",
+          "oklch(84% 0.106 336)",
+          "oklch(95% 0.035 336)"
+        ]
+      },
+      "violet": {
+        "role": "tertiary",
+        "displayName": "Field violet",
+        "canonical": "#5a1bb8",
+        "tonalRamp": [
+          "oklch(15% 0.084 292)",
+          "oklch(26% 0.144 292)",
+          "oklch(38% 0.195 292)",
+          "oklch(50% 0.217 292)",
+          "oklch(61% 0.217 292)",
+          "oklch(72% 0.159 292)",
+          "oklch(84% 0.086 292)",
+          "oklch(95% 0.025 292)"
+        ]
+      },
+      "magenta": {
+        "role": "tertiary",
+        "displayName": "Field magenta",
+        "canonical": "#8f1272",
+        "tonalRamp": [
+          "oklch(15% 0.066 340)",
+          "oklch(26% 0.113 340)",
+          "oklch(38% 0.163 340)",
+          "oklch(50% 0.181 340)",
+          "oklch(61% 0.181 340)",
+          "oklch(72% 0.154 340)",
+          "oklch(84% 0.109 340)",
+          "oklch(95% 0.032 340)"
+        ]
+      },
+      "blue": {
+        "role": "tertiary",
+        "displayName": "Field blue",
+        "canonical": "#1f3fbf",
+        "tonalRamp": [
+          "oklch(15% 0.091 266)",
+          "oklch(26% 0.142 266)",
+          "oklch(38% 0.182 266)",
+          "oklch(50% 0.202 266)",
+          "oklch(61% 0.202 266)",
+          "oklch(72% 0.144 266)",
+          "oklch(84% 0.077 266)",
+          "oklch(95% 0.023 266)"
+        ]
+      },
+      "ground-stop-violet": {
+        "role": "tertiary",
+        "displayName": "Ground stop, violet",
+        "canonical": "#4a17a8",
+        "tonalRamp": [
+          "oklch(15% 0.086 289)",
+          "oklch(26% 0.142 289)",
+          "oklch(38% 0.183 289)",
+          "oklch(50% 0.203 289)",
+          "oklch(61% 0.203 289)",
+          "oklch(72% 0.155 289)",
+          "oklch(84% 0.084 289)",
+          "oklch(95% 0.025 289)"
+        ]
+      },
+      "ground-stop-indigo": {
+        "role": "tertiary",
+        "displayName": "Ground stop, indigo",
+        "canonical": "#241068",
+        "tonalRamp": [
+          "oklch(15% 0.063 283)",
+          "oklch(26% 0.098 283)",
+          "oklch(38% 0.126 283)",
+          "oklch(50% 0.140 283)",
+          "oklch(61% 0.140 283)",
+          "oklch(72% 0.119 283)",
+          "oklch(84% 0.080 283)",
+          "oklch(95% 0.024 283)"
+        ]
+      },
+      "ground-stop-blue": {
+        "role": "tertiary",
+        "displayName": "Ground stop, blue",
+        "canonical": "#1b2f9e",
+        "tonalRamp": [
+          "oklch(15% 0.081 268)",
+          "oklch(26% 0.125 268)",
+          "oklch(38% 0.161 268)",
+          "oklch(50% 0.179 268)",
+          "oklch(61% 0.179 268)",
+          "oklch(72% 0.144 268)",
+          "oklch(84% 0.078 268)",
+          "oklch(95% 0.022 268)"
+        ]
+      },
+      "ground-stop-magenta": {
+        "role": "tertiary",
+        "displayName": "Ground stop, magenta",
+        "canonical": "#7a1166",
+        "tonalRamp": [
+          "oklch(15% 0.067 338)",
+          "oklch(26% 0.114 338)",
+          "oklch(38% 0.146 338)",
+          "oklch(50% 0.162 338)",
+          "oklch(61% 0.162 338)",
+          "oklch(72% 0.138 338)",
+          "oklch(84% 0.097 338)",
+          "oklch(95% 0.035 338)"
+        ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Base violet-black",
+        "canonical": "#170b36",
+        "tonalRamp": [
+          "oklch(15% 0.036 290)",
+          "oklch(26% 0.055 290)",
+          "oklch(38% 0.071 290)",
+          "oklch(50% 0.079 290)",
+          "oklch(61% 0.079 290)",
+          "oklch(72% 0.067 290)",
+          "oklch(84% 0.047 290)",
+          "oklch(95% 0.024 290)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "#0e0626",
+        "tonalRamp": [
+          "oklch(15% 0.029 289)",
+          "oklch(26% 0.044 289)",
+          "oklch(38% 0.057 289)",
+          "oklch(50% 0.063 289)",
+          "oklch(61% 0.063 289)",
+          "oklch(72% 0.054 289)",
+          "oklch(84% 0.038 289)",
+          "oklch(95% 0.019 289)"
+        ]
+      },
+      "stage": {
+        "role": "neutral",
+        "displayName": "Stage black",
+        "canonical": "#07030f",
+        "tonalRamp": [
+          "oklch(15% 0.015 301)",
+          "oklch(26% 0.023 301)",
+          "oklch(38% 0.029 301)",
+          "oklch(50% 0.033 301)",
+          "oklch(61% 0.033 301)",
+          "oklch(72% 0.028 301)",
+          "oklch(84% 0.020 301)",
+          "oklch(95% 0.010 301)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Lit white",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(50% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "ink-waiting": {
+        "role": "neutral",
+        "displayName": "Waiting white",
+        "canonical": "rgb(255 255 255 / 0.5)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(50% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "soft": {
+        "role": "neutral",
+        "displayName": "Soft lavender",
+        "canonical": "#dcd2ff",
+        "tonalRamp": [
+          "oklch(15% 0.028 295)",
+          "oklch(26% 0.044 295)",
+          "oklch(38% 0.056 295)",
+          "oklch(50% 0.062 295)",
+          "oklch(61% 0.062 295)",
+          "oklch(72% 0.053 295)",
+          "oklch(84% 0.037 295)",
+          "oklch(95% 0.019 295)"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Lavender rule",
+        "canonical": "rgb(220 210 255 / 0.22)",
+        "tonalRamp": [
+          "oklch(15% 0.028 295)",
+          "oklch(26% 0.044 295)",
+          "oklch(38% 0.056 295)",
+          "oklch(50% 0.062 295)",
+          "oklch(61% 0.062 295)",
+          "oklch(72% 0.053 295)",
+          "oklch(84% 0.037 295)",
+          "oklch(95% 0.019 295)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The headline, one sentence per line (--sung). Japanese pages use clamp(2.15rem, 7.6vw, 7rem)."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Sections that are one statement: the measured number and the closing line (--display)."
+      },
+      "line": {
+        "displayName": "Line",
+        "purpose": "Section headings (--line); lit only while crossing the middle of the window."
+      },
+      "said": {
+        "displayName": "Said",
+        "purpose": "A spoken line in the sample conversation."
+      },
+      "translation": {
+        "displayName": "Translation",
+        "purpose": "The lime translation under the headline."
+      },
+      "translation-sm": {
+        "displayName": "Translation, small",
+        "purpose": "The lime translation under a conversation line."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Step titles; engine names and questions sit close to it."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Paragraphs in soft lavender; 16px root at 900px and below."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Speaker names, step numerals and text links."
+      },
+      "fine": {
+        "displayName": "Fine",
+        "purpose": "Notes under sample data and measured numbers."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "The one easing (--ease): fills, landings, rises, lit lines and hover movement."
+      },
+      {
+        "name": "fill",
+        "value": "0.9s",
+        "purpose": "Left-to-right clip-path reveal of a headline sentence or of the current turn's line; the second headline sentence starts at 0.9s."
+      },
+      {
+        "name": "land",
+        "value": "0.5s",
+        "purpose": "A translation rising 0.45em while a 6px blur clears. Under the headline it is delayed 0.7s and 1.6s; in the conversation it is a transition (0.35s opacity and blur, 0.5s movement) delayed 0.45s."
+      },
+      {
+        "name": "lit",
+        "value": "0.6s",
+        "purpose": "Opacity change when a line heading enters or leaves the middle 56% of the window (--waiting is 0.5)."
+      },
+      {
+        "name": "echo-interval",
+        "value": "3400ms",
+        "purpose": "How often the translation under the headline changes language."
+      },
+      {
+        "name": "echo-swap",
+        "value": "360ms",
+        "purpose": "Time given to the leaving translation before its text and lang are swapped."
+      },
+      {
+        "name": "drift",
+        "value": "46s, 58s, 64s",
+        "purpose": "The three ground fields: ease-in-out, infinite, alternate."
+      },
+      {
+        "name": "rise",
+        "value": "0.6s",
+        "purpose": "A gallery screen entering after its tab is selected: 18px up from 0.985 scale."
+      },
+      {
+        "name": "hover-colour",
+        "value": "0.2s",
+        "purpose": "Colour, border and underline changes on links, tabs and the language selector."
+      },
+      {
+        "name": "hover-move",
+        "value": "0.35s",
+        "purpose": "The play button lifting 2px and its arrow moving down 2px."
+      },
+      {
+        "name": "row-indent",
+        "value": "0.4s",
+        "purpose": "A track row indenting 14px on hover, and the question icon rotating 45 degrees."
+      },
+      {
+        "name": "chevron",
+        "value": "0.25s",
+        "purpose": "The language selector's chevron turning 180 degrees."
+      },
+      {
+        "name": "pointer-follow",
+        "value": "0.2 of the remaining distance per frame",
+        "purpose": "How the pointer ring follows the dot; the ring's size changes over 0.35s."
+      },
+      {
+        "name": "pointer-bars",
+        "value": "0.12s linear",
+        "purpose": "The pointer bars scaling to beat = min(1, 0.25 + distance / 60)."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "max-900",
+        "value": "900px"
+      },
+      {
+        "name": "max-520",
+        "value": "520px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Play Button",
+      "kind": "button",
+      "refersTo": "button-play",
+      "description": "The download control: a lime pill with a panel-coloured disc holding the download arrow. Used twice: in the hero and in the closing section.",
+      "html": "<div style=\"padding:24px;color:#fff;background:linear-gradient(155deg,#4a17a8,#241068 40%,#1b2f9e 72%,#7a1166);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif\"><a class=\"ds-play\" href=\"#\"><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\"><path d=\"M12 4v11m-5-5 5 5 5-5M5 20h14\"/></svg><span>Windows용 다운로드</span></a></div>",
+      "css": ".ds-play { display: inline-flex; align-items: center; gap: 14px; min-height: 64px; padding: 8px 30px 8px 8px; background: var(--lime, #c8ff4f); color: var(--panel, #0e0626); border-radius: 999px; font-weight: 700; font-size: 1.08rem; text-decoration: none; transition: transform 0.35s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)), background-color 0.2s; } .ds-play svg { box-sizing: border-box; width: 48px; height: 48px; padding: 13px; border-radius: 50%; background: var(--panel, #0e0626); color: var(--lime, #c8ff4f); fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; flex: none; stroke-width: 2; transition: transform 0.35s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)); } .ds-play:hover { background: #dcff8a; transform: translateY(-2px); } .ds-play:hover svg { transform: translateY(2px); } .ds-play:active { transform: translateY(0) scale(0.98); } .ds-play:focus-visible { outline: 3px solid var(--lime, #c8ff4f); outline-offset: 5px; }"
+    },
+    {
+      "name": "Text Link",
+      "kind": "custom",
+      "refersTo": "text-link",
+      "description": "A lime 700 link with a 14px arrow; the underline fades in on hover.",
+      "html": "<div style=\"padding:24px;color:#fff;background:linear-gradient(155deg,#4a17a8,#241068 40%,#1b2f9e 72%,#7a1166);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif\"><a class=\"ds-text-link\" href=\"#\">설정 가이드 읽기<svg viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" aria-hidden=\"true\"><path d=\"M5 11 11 5M6 5h5v5\"/></svg></a></div>",
+      "css": ".ds-text-link { display: inline-flex; align-items: center; gap: 6px; color: var(--lime, #c8ff4f); font-weight: 700; font-size: 0.95rem; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 6px; transition: text-decoration-color 0.2s; } .ds-text-link svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; flex: none; stroke-width: 1.6; } .ds-text-link:hover { text-decoration-color: currentColor; } .ds-text-link:focus-visible { outline: 3px solid var(--lime, #c8ff4f); outline-offset: 5px; border-radius: 6px; }"
+    },
+    {
+      "name": "Gallery Tabs",
+      "kind": "chip",
+      "refersTo": "tab",
+      "description": "Outline pills that choose the app screen; the selected tab is filled lime.",
+      "html": "<div style=\"padding:24px;color:#fff;background:linear-gradient(155deg,#4a17a8,#241068 40%,#1b2f9e 72%,#7a1166);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif\"><div class=\"ds-tabs\" role=\"tablist\"><button type=\"button\" class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">VR 자막</button><button type=\"button\" class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">데스크톱</button><button type=\"button\" class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">손목 메뉴</button><button type=\"button\" class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">SteamVR</button></div></div>",
+      "css": ".ds-tabs { display: flex; flex-wrap: wrap; gap: 10px; } .ds-tab { min-height: 46px; padding-inline: 20px; border: 1px solid var(--rule, rgb(220 210 255 / 0.22)); border-radius: 999px; background: transparent; color: var(--soft, #dcd2ff); cursor: pointer; font: inherit; font-size: 0.95rem; transition: color 0.2s, border-color 0.2s, background-color 0.2s; } .ds-tab:hover { color: var(--ink, #ffffff); border-color: var(--soft, #dcd2ff); } .ds-tab[aria-selected=\"true\"] { background: var(--lime, #c8ff4f); border-color: var(--lime, #c8ff4f); color: var(--panel, #0e0626); font-weight: 700; } .ds-tab:focus-visible { outline: 3px solid var(--lime, #c8ff4f); outline-offset: 5px; }"
+    },
+    {
+      "name": "Language Selector",
+      "kind": "nav",
+      "refersTo": "language-select",
+      "description": "A details element: an outline pill with globe, language name and chevron, opening a panel-coloured menu in which the current language is lime.",
+      "html": "<div style=\"padding:24px;color:#fff;background:linear-gradient(155deg,#4a17a8,#241068 40%,#1b2f9e 72%,#7a1166);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif;display:flex;justify-content:flex-end;align-items:flex-start;min-height:320px\"><details class=\"ds-lang\"><summary><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18M12 3a18 18 0 0 0 0 18 18 18 0 0 0 0-18Z\"/></svg>한국어<svg class=\"ds-lang-chevron\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" aria-hidden=\"true\"><path d=\"m4 6 4 4 4-4\"/></svg></summary><div class=\"ds-lang-links\"><a href=\"#\">English</a><a href=\"#\" aria-current=\"page\">한국어</a><a href=\"#\">日本語</a><a href=\"#\">简体中文</a><a href=\"#\">繁體中文</a></div></details></div>",
+      "css": ".ds-lang { position: relative; font-size: 14px; } .ds-lang summary { list-style: none; display: flex; align-items: center; gap: 8px; cursor: pointer; min-height: 44px; padding-inline: 16px; border: 1px solid var(--rule, rgb(220 210 255 / 0.22)); border-radius: 999px; color: var(--ink, #ffffff); transition: border-color 0.2s, background-color 0.2s; } .ds-lang summary::-webkit-details-marker { display: none; } .ds-lang summary:hover, .ds-lang[open] summary { border-color: var(--lime, #c8ff4f); } .ds-lang summary:focus-visible { outline: 3px solid var(--lime, #c8ff4f); outline-offset: 5px; } .ds-lang svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; flex: none; stroke-width: 1.6; } .ds-lang-chevron { transition: transform 0.25s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)); } .ds-lang[open] .ds-lang-chevron { transform: rotate(180deg); } .ds-lang-links { position: absolute; z-index: 20; right: 0; top: 52px; min-width: 164px; padding: 8px; background: var(--panel, #0e0626); border: 1px solid var(--rule, rgb(220 210 255 / 0.22)); border-radius: 14px; } .ds-lang-links a { display: block; padding: 9px 14px; border-radius: 8px; color: var(--soft, #dcd2ff); text-decoration: none; } .ds-lang-links a:hover { color: var(--ink, #ffffff); background: rgb(220 210 255 / 0.1); } .ds-lang-links a[aria-current] { color: var(--lime, #c8ff4f); }"
+    },
+    {
+      "name": "Track Rows",
+      "kind": "custom",
+      "refersTo": "track-row",
+      "description": "Full-width link rows between hairlines, used for the translation engines; on hover the row indents 14px and turns lime.",
+      "html": "<div style=\"padding:24px;color:#fff;background:linear-gradient(155deg,#4a17a8,#241068 40%,#1b2f9e 72%,#7a1166);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif\"><div class=\"ds-tracks\"><a href=\"#\"><strong>Soniox</strong><span>콘솔<svg viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" aria-hidden=\"true\"><path d=\"M5 11 11 5M6 5h5v5\"/></svg></span></a><a href=\"#\"><strong>Gemini 4 Live Translate</strong><span>API 키<svg viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" aria-hidden=\"true\"><path d=\"M5 11 11 5M6 5h5v5\"/></svg></span></a></div></div>",
+      "css": ".ds-tracks { display: grid; } .ds-tracks a { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 76px; border-top: 1px solid var(--rule, rgb(220 210 255 / 0.22)); color: var(--ink, #ffffff); text-decoration: none; transition: padding 0.4s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)), color 0.2s; } .ds-tracks a:last-child { border-bottom: 1px solid var(--rule, rgb(220 210 255 / 0.22)); } .ds-tracks strong { font-size: clamp(1.15rem, 2vw, 1.5rem); letter-spacing: -0.02em; } .ds-tracks span { display: inline-flex; align-items: center; gap: 6px; color: var(--soft, #dcd2ff); font-size: 0.9rem; white-space: nowrap; } .ds-tracks svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; flex: none; stroke-width: 1.6; } .ds-tracks a:hover { padding-inline: 14px; color: var(--lime, #c8ff4f); } .ds-tracks a:hover span { color: var(--lime, #c8ff4f); } .ds-tracks a:focus-visible { outline: 3px solid var(--lime, #c8ff4f); outline-offset: 5px; border-radius: 6px; }"
+    },
+    {
+      "name": "Question",
+      "kind": "custom",
+      "description": "A details row between hairlines; the lime plus rotates 45 degrees when open and the answer is soft lavender.",
+      "html": "<div style=\"padding:24px;color:#fff;background:linear-gradient(155deg,#4a17a8,#241068 40%,#1b2f9e 72%,#7a1166);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif\"><details class=\"ds-faq\"><summary>무료야?<svg viewBox=\"0 0 16 16\" width=\"18\" height=\"18\" aria-hidden=\"true\"><path d=\"M8 3v10M3 8h10\"/></svg></summary><p>앱은 MIT 라이선스 오픈소스라 무료입니다. 번역은 직접 발급받은 API 키로 쓰고, 고른 서비스가 이용 요금을 청구할 수 있습니다.</p></details></div>",
+      "css": ".ds-faq { border-top: 1px solid var(--rule, rgb(220 210 255 / 0.22)); border-bottom: 1px solid var(--rule, rgb(220 210 255 / 0.22)); color: var(--ink, #ffffff); } .ds-faq summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 76px; cursor: pointer; font-weight: 700; font-size: clamp(1.1rem, 2vw, 1.4rem); letter-spacing: -0.02em; } .ds-faq summary::-webkit-details-marker { display: none; } .ds-faq summary svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; flex: none; color: var(--lime, #c8ff4f); stroke-width: 1.8; transition: transform 0.4s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)); } .ds-faq[open] summary svg { transform: rotate(45deg); } .ds-faq summary:focus-visible { outline: 3px solid var(--lime, #c8ff4f); outline-offset: 5px; border-radius: 6px; } .ds-faq p { margin: 0; padding-bottom: 26px; max-width: 42em; color: var(--soft, #dcd2ff); line-height: 1.7; }"
+    },
+    {
+      "name": "Headline and Translation",
+      "kind": "custom",
+      "description": "The headline fills from left to right, one sentence after the other, and each lime translation lands as its sentence finishes. On the page the translation then cycles through the other languages every 3.4s.",
+      "html": "<div style=\"padding:24px;color:#fff;background:linear-gradient(155deg,#4a17a8,#241068 40%,#1b2f9e 72%,#7a1166);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif\"><p class=\"ds-lyric\"><span class=\"ds-sung\" data-text=\"말은 네가 해.\">말은 네가 해.</span> <span class=\"ds-sung\" data-text=\"통역은 내가 할게.\">통역은 내가 할게.</span></p><p class=\"ds-echo\" lang=\"en\" aria-hidden=\"true\"><span>You talk.</span> <span>I'll translate.</span></p></div>",
+      "css": ".ds-lyric { margin: 0; font-weight: 700; font-size: clamp(2.75rem, 9.4vw, 8.75rem); line-height: 1.08; letter-spacing: -0.03em; word-break: keep-all; text-wrap: balance; } .ds-sung { position: relative; display: block; color: rgb(255 255 255 / 0.5); } .ds-sung::after { content: attr(data-text); content: attr(data-text) / \"\"; position: absolute; inset: 0; color: var(--ink, #ffffff); clip-path: inset(-0.2em 100% -0.2em 0); animation: ds-sing 0.9s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)) forwards; } .ds-sung + .ds-sung::after { animation-delay: 0.9s; } @keyframes ds-sing { to { clip-path: inset(-0.2em 0 -0.2em 0); } } .ds-echo { margin: 24px 0 0; min-height: 1.5em; color: var(--lime, #c8ff4f); font-size: clamp(1.35rem, 3.6vw, 3rem); font-weight: 700; line-height: 1.3; letter-spacing: -0.02em; } .ds-echo span { display: inline-block; animation: ds-land 0.5s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)) 0.7s backwards; } .ds-echo span + span { animation-delay: 1.6s; } @keyframes ds-land { from { opacity: 0; transform: translateY(0.45em); filter: blur(6px); } } @media (prefers-reduced-motion: reduce) { .ds-sung { color: var(--ink, #ffffff); } .ds-sung::after { content: none; } .ds-echo span { animation: none; } }"
+    },
+    {
+      "name": "Conversation Turns",
+      "kind": "custom",
+      "description": "Speaker name, spoken line and lime translation. Shown here: the current turn, and a turn not yet reached, which waits at 50% white without its translation.",
+      "html": "<div style=\"padding:24px;color:#fff;background:linear-gradient(155deg,#4a17a8,#241068 40%,#1b2f9e 72%,#7a1166);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif\"><ol class=\"ds-turns\"><li class=\"ds-turn\"><span class=\"ds-who\">상대</span><p class=\"ds-said\" lang=\"ja\">はじめまして！​どこから​来たの？</p><p class=\"ds-means\">처음 봬요! 어디서 왔어요?</p></li><li class=\"ds-turn ds-turn-mine ds-turn-waiting\"><span class=\"ds-who\">나</span><p class=\"ds-said\">한국에서 왔어요. 같이 월드 구경할래요?</p><p class=\"ds-means\" lang=\"ja\">韓国から​来ました。​一緒に​ワールドを​見て回りませんか？</p></li></ol></div>",
+      "css": ".ds-turns { margin: 0; padding: 0; list-style: none; display: grid; gap: 40px; } .ds-turn { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); column-gap: 20px; align-items: baseline; } .ds-who { grid-row: span 2; color: var(--pink, #ffa8ec); font-weight: 700; font-size: 0.95rem; letter-spacing: 0.02em; } .ds-turn-mine .ds-who { color: var(--lime, #c8ff4f); } .ds-said { margin: 0; color: var(--ink, #ffffff); font-weight: 700; font-size: clamp(1.5rem, 3.6vw, 2.9rem); line-height: 1.25; letter-spacing: -0.03em; word-break: keep-all; overflow-wrap: anywhere; } .ds-means { margin: 6px 0 0; color: var(--lime, #c8ff4f); font-size: clamp(1.05rem, 2vw, 1.5rem); font-weight: 700; line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; } .ds-turn-waiting .ds-said { color: rgb(255 255 255 / 0.5); } .ds-turn-waiting .ds-means { opacity: 0; transform: translateY(0.45em); filter: blur(6px); }"
+    },
+    {
+      "name": "Scrubber",
+      "kind": "custom",
+      "refersTo": "scrubber",
+      "description": "A 4px bar fixed to the bottom edge of the page whose lime fill is the scroll progress. Static sample at 40%; it is not interactive.",
+      "html": "<div style=\"padding:24px;color:#fff;background:linear-gradient(155deg,#4a17a8,#241068 40%,#1b2f9e 72%,#7a1166);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif\"><div class=\"ds-scrub\" aria-hidden=\"true\"><i></i></div></div>",
+      "css": ".ds-scrub { height: 4px; background: rgb(220 210 255 / 0.14); } .ds-scrub i { display: block; height: 100%; background: var(--lime, #c8ff4f); transform-origin: left; transform: scaleX(0.4); }"
+    },
+    {
+      "name": "Pointer",
+      "kind": "custom",
+      "description": "Fine pointers only: a dot at the pointer position and a ring that follows it, with three bars that scale with pointer speed. Shown at rest; hovering this sample shows the size the ring takes over a link.",
+      "html": "<div style=\"padding:24px;color:#fff;background:linear-gradient(155deg,#4a17a8,#241068 40%,#1b2f9e 72%,#7a1166);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif\"><div class=\"ds-pointer\" aria-hidden=\"true\"><div class=\"ds-pointer-ring\"><b></b><b></b><b></b></div><div class=\"ds-pointer-dot\"></div></div></div>",
+      "css": ".ds-pointer { position: relative; width: 96px; height: 96px; mix-blend-mode: difference; } .ds-pointer-ring { position: absolute; left: 50%; top: 50%; box-sizing: border-box; width: 48px; height: 48px; margin: -24px; padding-bottom: 7px; border: 1.5px solid var(--lime, #c8ff4f); border-radius: 50%; display: flex; align-items: flex-end; justify-content: center; gap: 3px; transition: width 0.35s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)), height 0.35s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)), margin 0.35s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)); } .ds-pointer-ring b { width: 3px; height: 13px; border-radius: 2px; background: var(--lime, #c8ff4f); transform-origin: bottom; transform: scaleY(0.25); } .ds-pointer-ring b:nth-child(2) { transform: scaleY(0.4); } .ds-pointer-ring b:nth-child(3) { transform: scaleY(0.175); } .ds-pointer-dot { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--lime, #c8ff4f); } .ds-pointer:hover .ds-pointer-ring { width: 72px; height: 72px; margin: -36px; padding-bottom: 14px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Synced Lyrics Screen",
+    "overview": "The landing page is built like the synced-lyrics view of a music app. A fixed field of colour drifts behind the content. Sentences are set very large and bold; the one being read is white, the others wait at half strength, and each translation sits under its line in lime. The controls are player parts: a round play-style download button, pill selectors, track rows and a scrubber along the bottom edge.\n\nThe first viewport is type on the ground and nothing else: the headline, its translation, one sentence, then the download control with the requirements beside it. The direction contract refuses the dark gradient hero with a screenshot beside a headline; app screens appear further down, on their own dark stage.\n\nMotion has three patterns: lines fill from left to right, translations and screens rise into place on one exponential ease-out, and the ground drifts slowly. All of it is an enhancement. The page reads completely with JavaScript off, and reduced motion removes the fills, the language cycling, the drift and the custom pointer.\n\nOne divergence from the direction contract: it lists lime among the ground colours. The build keeps lime out of the ground so that it remains the colour of translations and controls.",
+    "keyCharacteristics": [
+      "A fixed full-colour ground: a four-stop gradient with three blurred fields drifting over it.",
+      "One type family in two weights, with display lines up to 8.75rem.",
+      "White for the line being read, 50% white for lines that wait, lime for translations.",
+      "Lime on text and controls only; pink for the other speaker's name and for step numerals.",
+      "No shadows. Depth comes from the fixed ground, a dimmed band and one dark stage.",
+      "Pills and circles for controls, hairline rules for rows.",
+      "Five languages from one template; Korean is the source copy."
+    ],
+    "rules": [
+      {
+        "name": "The Dark Field Rule",
+        "body": "Every ground colour stays dark enough for white text and for a line waiting at 50% white. Measured over any blend of the seven ground colours, white is at least 8.3:1 (lowest on field blue) and 50% white at least 3.07:1 (lowest on field magenta). A new or changed ground colour must not go below either figure, and waiting lines stay large and bold.",
+        "section": "colors"
+      },
+      {
+        "name": "The Lime Carries Rule",
+        "body": "Lime is carried by text and controls, and by the thin marks that belong to them (scrubber fill, focus ring, route connectors, pointer, selection, scrollbar thumb). It is never a ground colour, a section fill or a decorative shape.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Family Rule",
+        "body": "One family, weights 400 and 700 only. Hierarchy comes from size, weight and the white, waiting and lime states, not from a second typeface.",
+        "section": "typography"
+      },
+      {
+        "name": "The Phrase Boundary Rule",
+        "body": "Korean copy is the source and the other four languages translate it. Korean breaks between words (`word-break: keep-all`). Japanese and Chinese display lines (headline, `line` headings, conversation lines and translations) carry U+200B at phrase boundaries in `content.json` and are set `word-break: keep-all` with `overflow-wrap: anywhere`, so they break at those boundaries unless a phrase cannot fit. New display copy in those languages needs its boundaries marked.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Ground Rule",
+        "body": "Surfaces are separated by tone and hairlines, never by shadow. The only blur is on the ground fields and on translations while they land or leave.",
+        "section": "elevation"
+      },
+      {
+        "name": "The One Current Turn Rule",
+        "body": "In the sample conversation at most one turn is current, and once the first has reached the middle of the window exactly one is. Only the current turn fills, and its translation lands behind the fill, never before its line.",
+        "section": "components"
+      },
+      {
+        "name": "The Enhancement Rule",
+        "body": "Nothing depends on scripting or motion to be read. An inline script in the head sets `js`, and sets `sing` only when motion is allowed at load; every dimmed, clipped or hidden state is scoped under those classes.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do keep every ground colour within The Dark Field Rule: white at 8.3:1 or more and 50% white at 3.07:1 or more.",
+      "Do put a translation directly under the line it translates, in lime and smaller than the line.",
+      "Do give a new section heading the `line` class so it is lit in the middle of the window, and keep it large and bold.",
+      "Do scope every dimmed, clipped or hidden state under `.js` or `.js.sing`, so the page is complete without scripting and still under reduced motion.",
+      "Do use the one easing, `--ease` (`cubic-bezier(0.16, 1, 0.3, 1)`), for fills, landings, rises and hover movement.",
+      "Do write Korean first and translate from it; mark phrase boundaries with U+200B in Japanese and Chinese display lines, then rerun `scripts/make_site_fonts.py`.",
+      "Do keep controls as pills or circles at least 44px tall.",
+      "Do put a `fine` note directly under sample data and measured numbers."
+    ],
+    "donts": [
+      "Don't use lime in the ground, as a section fill or as decoration (The Lime Carries Rule).",
+      "Don't light more than one conversation turn at a time, or show a translation before its line has been spoken.",
+      "Don't add shadows; separate surfaces by tone and hairlines.",
+      "Don't add a second typeface or a weight other than 400 and 700.",
+      "Don't dim body copy, labels or controls; only `line` headings, the headline and conversation lines wait.",
+      "Don't show the custom pointer for touch, coarse pointers or reduced motion, and don't hide the system cursor unless the custom pointer is present.",
+      "Don't use generated or stock imagery; screens come from the app (see Rasters)."
+    ]
+  }
+}
