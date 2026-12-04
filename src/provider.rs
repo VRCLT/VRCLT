@@ -1135,6 +1135,8 @@ mod tests {
                 for v in frames {
                     ws.send(message(v)).await.unwrap();
                 }
+                // Stay connected until the client has read the frames and left.
+                while ws.next().await.is_some_and(|m| m.is_ok()) {}
             });
             let c = Config::default();
             let lane = Lane::new(false, 16000, true, Default::default(), None);
@@ -1149,6 +1151,7 @@ mod tests {
             .unwrap()
             .unwrap();
             lane.finish();
+            drop(socket);
             server.await.unwrap();
             let saved = lane.captions.lock();
             assert_eq!(saved.history.len(), 1, "{provider}");
@@ -1229,6 +1232,9 @@ mod tests {
                 }
             }
             ws.send(message(json!({"goAway":{}}))).await.unwrap();
+            // Hanging up first would reset the connection under the packet the client
+            // is sending, so wait until the client has read the notice and left.
+            while ws.next().await.is_some_and(|m| m.is_ok()) {}
         };
         let client = async {
             let mut c = Config::default();
@@ -1354,9 +1360,21 @@ mod tests {
             );
             tokio::time::sleep(Duration::from_millis(120)).await;
             lane.input.push(&[77, 77]);
-            let next = ws.next().await.unwrap().unwrap();
-            assert!(next.is_binary() && next.into_data().iter().all(|&n| n == 0));
+            // Everything after the speech is padding, including what is sent after the
+            // noise above was captured.
+            let until = Instant::now() + Duration::from_millis(200);
+            let mut padding = 0;
+            while Instant::now() < until {
+                if let Ok(next) = timeout(Duration::from_millis(50), ws.next()).await {
+                    let next = next.unwrap().unwrap();
+                    assert!(next.is_binary() && next.into_data().iter().all(|&n| n == 0));
+                    padding += 1;
+                }
+            }
+            assert!(padding > 0);
             ws.send(message(json!({"finished":true}))).await.unwrap();
+            // Stay connected until the client has read that and left.
+            while ws.next().await.is_some_and(|m| m.is_ok()) {}
         };
         let client = async {
             let mut c = Config::default();
