@@ -10,13 +10,12 @@ mod textures;
 mod wrist;
 use crate::{
     config::Config,
-    labels::Lang,
     osc::Action,
     platform,
     runtime::{Caption, Lane},
 };
 use anyhow::{Context as _, Result, ensure};
-use eframe::egui::Context;
+use eframe::egui::{Color32, Context};
 use hands::{Frame, Hands};
 use menu::{Command, Menu};
 use openvr_sys as vr;
@@ -36,12 +35,12 @@ use std::{
 };
 
 type Routes = [Option<Arc<Lane>>; 2];
-struct View {
-    cfg: Config,
-    cable: crate::setup::Cable,
-    outputs: Vec<String>,
-    routes: Routes,
-    running: bool,
+pub struct View {
+    pub cfg: Config,
+    pub cable: crate::setup::Cable,
+    pub outputs: Vec<String>,
+    pub routes: Routes,
+    pub running: bool,
 }
 #[derive(Clone, Copy, Debug)]
 pub enum DisplayChange {
@@ -101,15 +100,8 @@ pub fn creation_settings_changed(old: &Config, new: &Config) -> bool {
         .any(|path| old.data.pointer(path) != new.data.pointer(path))
 }
 impl Vr {
-    pub fn start(
-        cfg: Config,
-        routes: Routes,
-        running: bool,
-        outputs: Vec<String>,
-        cable: crate::setup::Cable,
-        tx: Sender<Action>,
-        ctx: Context,
-    ) -> Option<Self> {
+    pub fn start(view: View, tx: Sender<Action>, ctx: Context) -> Option<Self> {
+        let cfg = &view.cfg;
         let panels = cfg.s("/ui/mode") != "desktop"
             && [
                 "/wrist_ui/enabled",
@@ -122,13 +114,7 @@ impl Vr {
         if !panels && !startup {
             return None;
         }
-        let state = Arc::new(Mutex::new(Arc::new(View {
-            cfg,
-            cable,
-            outputs,
-            routes,
-            running,
-        })));
+        let state = Arc::new(Mutex::new(Arc::new(view)));
         let alive = Arc::new(AtomicBool::new(true));
         let (state2, alive2) = (state.clone(), alive.clone());
         let worker = thread::spawn(move || {
@@ -168,21 +154,8 @@ impl Vr {
             worker,
         })
     }
-    pub fn update(
-        &self,
-        cfg: Config,
-        routes: Routes,
-        running: bool,
-        outputs: Vec<String>,
-        cable: crate::setup::Cable,
-    ) {
-        *self.state.lock() = Arc::new(View {
-            cfg,
-            cable,
-            outputs,
-            routes,
-            running,
-        });
+    pub fn update(&self, view: View) {
+        *self.state.lock() = Arc::new(view);
         self.worker.unpark();
     }
 }
@@ -314,11 +287,7 @@ fn register_manifest(
 // Keep panel geometry in metres and font controls in the original 640-unit layout.
 const CAPTION_DENSITY: usize = 2;
 const W: usize = 640 * CAPTION_DENSITY;
-fn caption_rgba(
-    pixel: eframe::egui::Color32,
-    background: eframe::egui::Color32,
-    background_rgba: [u8; 4],
-) -> [u8; 4] {
+fn caption_rgba(pixel: Color32, background: Color32, background_rgba: [u8; 4]) -> [u8; 4] {
     if pixel == background {
         background_rgba
     } else {
@@ -385,20 +354,16 @@ fn render(
                 h,
             ))
         };
+        let wrist_width = c.n("/wrist_ui/width_m", 0.14).clamp(0.05, 0.5) as f32;
         if c.b("/wrist_ui/enabled") {
             create(c"vrclt.rust.wrist", &mut wrist)?;
             check(ov.SetOverlayAlpha.unwrap()(wrist, 0.))?;
-            check(ov.SetOverlayWidthInMeters.unwrap()(
-                wrist,
-                c.n("/wrist_ui/width_m", 0.14).clamp(0.05, 0.5) as f32,
-            ))?;
+            check(ov.SetOverlayWidthInMeters.unwrap()(wrist, wrist_width))?;
         }
+        let mut last_width = c.n("/overlay/width_m", 0.9).clamp(0.45, 1.6) as f32;
         if c.b("/overlay/enabled") {
             create(c"vrclt.rust.captions", &mut sub)?;
-            check(ov.SetOverlayWidthInMeters.unwrap()(
-                sub,
-                c.n("/overlay/width_m", 0.9).clamp(0.45, 1.6) as f32,
-            ))?;
+            check(ov.SetOverlayWidthInMeters.unwrap()(sub, last_width))?;
         }
         if c.b("/steamvr/dashboard_panel") {
             check(ov.CreateDashboardOverlay.unwrap()(
@@ -415,7 +380,7 @@ fn render(
         }
         let left = c.s("/wrist_ui/hand") != "right";
         let role = if left { 1 } else { 2 };
-        let marks = if wrist != 0 || sub != 0 {
+        let mut marks = if wrist != 0 || sub != 0 {
             create(c"vrclt.rust.pointer", &mut laser)?;
             create(c"vrclt.rust.cursor", &mut dot)?;
             Some((
@@ -425,9 +390,7 @@ fn render(
         } else {
             None
         };
-        let mut marks = marks;
         let tilt = Pose::pitch(-c.n("/wrist_ui/pointer_tilt_deg", 50.) as f32);
-        let wrist_width = c.n("/wrist_ui/width_m", 0.14).clamp(0.05, 0.5) as f32;
         let mut hands = Hands::new(
             Panel::Wrist.configured(c),
             Panel::Captions.configured(c),
@@ -455,13 +418,12 @@ fn render(
         let mut last_caption = Vec::new();
         let mut caption_visible = false;
         let mut last_font = 0.;
-        let mut last_width = c.n("/overlay/width_m", 0.9).clamp(0.45, 1.6) as f32;
         let mut last_height = 0;
         let renderer = (sub != 0).then(crate::captions::TextRenderer::for_headset);
         let mut buffer = Vec::new();
         let mut img = Vec::new();
         let caption_thread = Arc::new(thread::current());
-        let background = eframe::egui::Color32::from_rgba_unmultiplied(10, 10, 12, 185);
+        let background = Color32::from_rgba_unmultiplied(10, 10, 12, 185);
         let background_rgba = background.to_srgba_unmultiplied();
         let mut tracking = WristTracking::default();
         let mut fade = WristFade::default();
@@ -492,11 +454,7 @@ fn render(
             }
             let view = state.lock().clone();
             let c = &view.cfg;
-            let l = Lang::new(if c.s("/ui/lang").is_empty() {
-                &locale
-            } else {
-                c.s("/ui/lang")
-            });
+            let l = c.lang(&locale);
             let mut changed = false;
             let mut dash_changed = false;
             if let Some(action) = menu.poll() {

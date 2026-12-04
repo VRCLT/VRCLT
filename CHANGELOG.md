@@ -7,6 +7,19 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Release artifacts are attached to [GitHub Releases](https://github.com/VRCLT/VRCLT/releases)
 as a Windows x64 executable and a ZIP, each with its SHA-256 checksum.
 
+## [2.2.0] - 2026-12-04
+
+- Gemini uses **Gemini 4 Live Translate** (`gemini-4-live-translate`). With the same sentence the first translated words arrived about 1.9 seconds after speech began, against about 3.4 seconds with Gemini 3.5 Live Translate. Gemini 3.5 stays selectable under **Connections → Caption engine and advanced options**. Settings saved by earlier versions move to Gemini 4 once (`config_version` records it), and a later choice of 3.5 is kept. Cantonese still uses the conversational Gemini model.
+- Gemini finishes each sentence without waiting for the next one. The service translates only while audio keeps arriving, so the last words of the translated voice and captions were held back until you spoke again. VRCLT now keeps sending silence until the translation has gone quiet, typically a few seconds longer per sentence; a paid key is billed for that audio.
+- Every engine hears the end of speech 0.25 seconds sooner: the silence that follows speech is sent at once instead of after a pause in the stream.
+- Soniox translated voice starts sooner. One connection serves every sentence of a session instead of a new one per sentence; in our measurement the first sound of a sentence came after 0.4 to 0.6 seconds instead of about 1.2.
+- The VRChat chatbox is handed the newest translation whenever it sends; the text could be up to 0.3 seconds old before.
+- The desktop caption window shows new text as soon as it arrives instead of on its next 0.1-second check.
+- Added a Soniox region setting (`soniox.region`: United States, `eu`, `jp` or `in`) for keys issued by a regional Soniox project. Measured on our development PC in East Asia, opening a connection took about 0.67 seconds to the United States and 0.22 seconds to Japan. A full session through a regional key was not tested.
+- Added **Finalize sentences sooner** for Soniox (`soniox.quick_endpoints`, off by default), which applies the low-latency endpoint settings Soniox suggests. Sentences became final 0.2 to 0.3 seconds sooner in tests with synthesized speech; long speech is split into more sentences.
+- Hotkeys and avatar OSC controls wake a console hidden in the tray the same way the headset menu does.
+- Removed about 300 lines of duplicated interface code. Behavior and the rendered headset panels are unchanged.
+
 ## [2.1.1] - 2026-11-30
 
 - Chinese text is drawn with one font. It used to take about a third of its characters from a fallback font, so words mixed two typefaces and bold headings mixed two weights in the console, the caption windows and the headset panels. Chinese now uses Microsoft YaHei from Windows, and a Chinese caption, device name or language name stays even under any interface language.

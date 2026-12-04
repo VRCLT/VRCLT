@@ -240,6 +240,11 @@ impl Transcript {
         }
     }
     fn publish(&mut self, interval: Duration, chat: Option<&ChatDisplay>, force: bool) -> bool {
+        // The chatbox sender spaces its own messages, so it is handed the newest text
+        // even while the on-screen partial text waits for its refresh interval.
+        if force || self.pending.iter().any(|p| p.displayed != p.caption) {
+            self.stream_chat(chat);
+        }
         if !force
             && self
                 .last_partial
@@ -258,6 +263,9 @@ impl Transcript {
             return false;
         }
         self.last_partial = Some(Instant::now());
+        true
+    }
+    fn stream_chat(&self, chat: Option<&ChatDisplay>) {
         if let Some(chat) = chat.filter(|chat| chat.streaming) {
             let turns = self
                 .pending
@@ -307,7 +315,6 @@ impl Transcript {
                 });
             }
         }
-        true
     }
 }
 pub struct Lane {
@@ -814,7 +821,7 @@ mod tests {
         render.join().unwrap();
     }
     #[test]
-    fn finals_publish_once_and_partial_updates_follow_the_saved_interval() {
+    fn the_console_follows_the_saved_interval_while_the_chatbox_gets_the_newest_text() {
         let (tx, mut rx) = watch::channel((String::new(), String::new()));
         let mut lane = Lane::new(
             false,
@@ -832,9 +839,9 @@ mod tests {
         assert_eq!(rx.borrow_and_update().1, "첫");
         lane.fragment(false, " 문장", "");
         assert_eq!(lane.captions.lock().pending[0].displayed.text, "첫");
-        assert!(!rx.has_changed().unwrap());
-        lane.finish();
         assert_eq!(rx.borrow_and_update().1, "첫 문장");
+        lane.finish();
+        assert!(!rx.has_changed().unwrap());
         lane.finish_translated(Duration::from_millis(1));
         lane.finish();
         assert!(!rx.has_changed().unwrap());

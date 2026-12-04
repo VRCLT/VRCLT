@@ -6,6 +6,24 @@ pub enum Lang {
     Zh,
 }
 impl Lang {
+    pub const CODES: [&str; 4] = ["ko", "en", "ja", "zh"];
+    pub fn code(self) -> &'static str {
+        Self::CODES[self as usize]
+    }
+    pub fn apply_changes(self) -> &'static str {
+        self.t("변경 적용", "Apply changes", "変更を適用", "应用更改")
+    }
+    pub fn find_mic(self) -> &'static str {
+        self.t(
+            "내 마이크 찾기",
+            "Find my microphone",
+            "マイクを探す",
+            "查找麦克风",
+        )
+    }
+    pub fn interface_language(self) -> &'static str {
+        self.t("화면 언어", "Interface language", "表示言語", "界面语言")
+    }
     pub fn voice_output(self) -> &'static str {
         self.t(
             "번역 음성 출력",
@@ -142,6 +160,10 @@ pub fn engine_name(p: &str) -> &'static str {
         "openai" => "GPT Realtime (OpenAI)",
         _ => "Qwen LiveTranslate",
     }
+}
+/// `s`, or `empty` when `s` has nothing in it.
+pub fn or<'a>(s: &'a str, empty: &'a str) -> &'a str {
+    if s.is_empty() { empty } else { s }
 }
 pub fn lang_name(s: &str) -> &str {
     match s {

@@ -151,14 +151,10 @@ impl Size {
         x.abs() <= self.width / 2. + margin && y.abs() <= self.height / 2. + margin
     }
     pub fn corner(self, [x, y]: [f32; 2]) -> Option<f32> {
-        if self.contains([x, y], 0.04)
+        (self.contains([x, y], 0.04)
             && y <= -self.height / 2. + (self.height * 0.275).max(0.055)
-            && x.abs() >= self.width / 2. - (self.width * 0.125).max(0.12)
-        {
-            Some(x.signum())
-        } else {
-            None
-        }
+            && x.abs() >= self.width / 2. - (self.width * 0.125).max(0.12))
+        .then(|| x.signum())
     }
 }
 

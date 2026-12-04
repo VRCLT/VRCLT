@@ -4,7 +4,7 @@ mod updates;
 use crate::{
     audio,
     config::{Config, ENGINES, GEMINI_MODELS},
-    labels::{LANGUAGES, Lang, engine_name, lang_name},
+    labels::{LANGUAGES, Lang, engine_name, lang_name, or},
     osc::{self, Action},
     platform,
     runtime::{Caption, Phase, Route},
@@ -90,12 +90,7 @@ impl Studio {
         if let Some(mode) = profile {
             cfg.profile(&mode);
         }
-        let locale = platform::locale();
-        let lang = Lang::new(if cfg.s("/ui/lang").is_empty() {
-            &locale
-        } else {
-            cfg.s("/ui/lang")
-        });
+        let lang = cfg.lang(&platform::locale());
         apply_scripts(ctx, Scripts::of(&cfg, lang));
         let first =
             !path.exists() || (!cfg.b("/meta/setup_done") && cfg.key(cfg.engine(false)).is_empty());
@@ -376,32 +371,29 @@ impl Studio {
             self.update_vr();
             return;
         }
-        self.vr = crate::vr::Vr::start(
-            self.cfg.clone(),
-            self.routes
+        self.vr = crate::vr::Vr::start(self.vr_view(), self.tx.clone(), ctx.clone());
+    }
+    fn vr_view(&self) -> crate::vr::View {
+        crate::vr::View {
+            cfg: self.cfg.clone(),
+            cable: self.cable(),
+            outputs: self.devices.outputs.clone(),
+            routes: self
+                .routes
                 .each_ref()
                 .map(|r| r.as_ref().map(|r| r.lane.clone())),
-            self.running,
-            self.devices.outputs.clone(),
-            self.cable(),
-            self.tx.clone(),
-            ctx.clone(),
-        );
+            running: self.running,
+        }
     }
     fn route(&mut self, i: usize, ctx: &Context) {
         self.flush_volume();
         let inbound = i == 1;
         self.retire_route(i);
-        let enabled = self.cfg.b(if inbound {
-            "/inbound/enabled"
-        } else {
-            "/outbound/enabled"
-        });
         let mut captions = None;
         let cable = self.cable();
         if !inbound {
             if self.running
-                && enabled
+                && self.cfg.b("/outbound/enabled")
                 && (self.cfg.b("/outbound/chatbox")
                     || (self.cfg.s("/app/mode") == "vrchat" && cable.text_only(&self.cfg)))
             {
@@ -434,15 +426,7 @@ impl Studio {
     }
     fn update_vr(&self) {
         if let Some(vr) = &self.vr {
-            vr.update(
-                self.cfg.clone(),
-                self.routes
-                    .each_ref()
-                    .map(|r| r.as_ref().map(|r| r.lane.clone())),
-                self.running,
-                self.devices.outputs.clone(),
-                self.cable(),
-            );
+            vr.update(self.vr_view());
         }
     }
     fn change_lane(&mut self, i: usize, path: &str, value: serde_json::Value, ctx: &Context) {
@@ -667,15 +651,10 @@ impl Studio {
                                     Stroke::new(1.4_f32, visuals.fg_stroke.color),
                                 ));
                             })
-                            .selected_text(named(lang_name(match l {
-                                Lang::Ko => "ko",
-                                Lang::Ja => "ja",
-                                Lang::Zh => "zh",
-                                Lang::En => "en",
-                            })))
+                            .selected_text(named(lang_name(l.code())))
                             .show_ui(ui, |ui| {
                                 ui.set_min_width(126.);
-                                for code in ["ko", "en", "ja", "zh"] {
+                                for code in Lang::CODES {
                                     if ui
                                         .selectable_label(
                                             Lang::new(code) == l,
@@ -689,12 +668,7 @@ impl Studio {
                             })
                             .response
                             .on_hover_cursor(CursorIcon::PointingHand)
-                            .on_hover_text(l.t(
-                                "화면 언어",
-                                "Interface language",
-                                "表示言語",
-                                "界面语言",
-                            ));
+                            .on_hover_text(l.interface_language());
                         let label = match &self.updates.status {
                             crate::update::Status::Ready(version, _) => format!("v{version}  ↑"),
                             _ => l.t("업데이트", "Updates", "更新", "更新").to_owned(),
@@ -736,7 +710,7 @@ impl Studio {
             if primary(
                 ui,
                 if self.running {
-                    l.t("변경 적용", "Apply changes", "変更を適用", "应用更改")
+                    l.apply_changes()
                 } else {
                     l.t(
                         "저장하고 통역 시작",
@@ -803,14 +777,13 @@ impl Studio {
                 ),
             ),
         ] {
-            if choice(ui, key, name, desc, "", self.draft.s("/app/mode") == key) {
+            if choice(ui, key, name, desc, self.draft.s("/app/mode") == key) {
                 self.draft.profile(key);
             }
         }
         if self.draft.s("/app/mode") == "custom" {
-            edit(
+            self.edit(
                 ui,
-                &mut self.draft,
                 "/inbound/process",
                 l.t(
                     "실행 파일 이름",
@@ -818,15 +791,14 @@ impl Studio {
                     "実行ファイル名",
                     "可执行文件名",
                 ),
-                false,
             );
             self.draft.data["app"]["profiles"]["custom"]["process"] =
                 self.draft.data["inbound"]["process"].clone();
         }
         ui.add_space(5.);
         ui.horizontal(|ui| {
-            check(ui, &mut self.draft, "/outbound/enabled", l.out());
-            check(ui, &mut self.draft, "/inbound/enabled", l.incoming());
+            self.check(ui, "/outbound/enabled", l.out());
+            self.check(ui, "/inbound/enabled", l.incoming());
         });
     }
     fn engine_form(&mut self, ui: &mut Ui) {
@@ -936,11 +908,7 @@ impl Studio {
                         ui.horizontal(|ui| {
                             ui.label(label);
                             ComboBox::from_id_salt(("source-language", direction))
-                                .selected_text(named(if current.is_empty() {
-                                    default
-                                } else {
-                                    lang_name(&current)
-                                }))
+                                .selected_text(named(or(lang_name(&current), default)))
                                 .show_ui(ui, |ui| {
                                     ui.selectable_value(&mut current, String::new(), default);
                                     for &(code, _) in LANGUAGES {
@@ -982,31 +950,57 @@ impl Studio {
                                 }
                             }
                         });
-                    edit(
-                        ui,
-                        &mut self.draft,
-                        "/qwen/workspace_id",
-                        "Qwen workspace ID",
-                        false,
-                    );
-                    edit(
-                        ui,
-                        &mut self.draft,
-                        "/qwen/endpoint",
-                        "Qwen region (intl / beijing)",
-                        false,
-                    );
+                    self.edit(ui, "/qwen/workspace_id", "Qwen workspace ID");
+                    self.edit(ui, "/qwen/endpoint", "Qwen region (intl / beijing)");
                 }
                 if p == "soniox" || inbound == "soniox" {
-                    check(
+                    self.check(
                         ui,
-                        &mut self.draft,
                         "/soniox/keep_speaker_context",
                         l.t(
                             "잠깐 멈춰도 화자 번호 유지",
                             "Keep speaker IDs during pauses",
                             "短い無音中は話者番号を保持",
                             "短暂停顿时保留说话人编号",
+                        ),
+                    );
+                    self.check(
+                        ui,
+                        "/soniox/quick_endpoints",
+                        l.t(
+                            "문장을 더 빨리 확정 (더 잘게 나뉠 수 있음)",
+                            "Finalize sentences sooner (may split them more)",
+                            "文をより早く確定 (細かく分かれることがあります)",
+                            "更快确定句子 (可能分得更细)",
+                        ),
+                    );
+                    let region = self.draft.s("/soniox/region").to_owned();
+                    ui.horizontal(|ui| {
+                        ui.label(l.t(
+                            "Soniox 지역",
+                            "Soniox region",
+                            "Soniox リージョン",
+                            "Soniox 区域",
+                        ));
+                        let regions = [("", "US"), ("eu", "EU"), ("jp", "JP"), ("in", "IN")];
+                        let name = regions.iter().find(|r| r.0 == region).map_or("US", |r| r.1);
+                        ComboBox::from_id_salt("soniox-region")
+                            .selected_text(name)
+                            .show_ui(ui, |ui| {
+                                for (id, name) in regions {
+                                    if ui.selectable_label(region == id, name).clicked() {
+                                        self.draft.data["soniox"]["region"] = id.into();
+                                    }
+                                }
+                            });
+                    });
+                    hint(
+                        ui,
+                        l.t(
+                            "API 키를 만든 프로젝트와 같은 지역이어야 합니다. 가까운 지역일수록 응답이 빠릅니다.",
+                            "Must match the region of the project that issued the key. A nearer region answers sooner.",
+                            "API キーを発行したプロジェクトと同じリージョンにしてください。近いほど応答が速くなります。",
+                            "必须与签发密钥的项目区域一致。区域越近，响应越快。",
                         ),
                     );
                     ui.collapsing(
@@ -1016,14 +1010,11 @@ impl Studio {
                             "音声名や ID を指定",
                             "手动指定声音名称或 ID",
                         ),
-                        |ui| {
-                            edit(ui, &mut self.draft, "/soniox/voice", "", false);
-                        },
+                        |ui| self.edit(ui, "/soniox/voice", ""),
                     );
                 }
-                edit(
+                self.edit(
                     ui,
-                    &mut self.draft,
                     "/outbound/glossary",
                     l.t(
                         "번역 용어 (원문=번역)",
@@ -1031,7 +1022,6 @@ impl Studio {
                         "用語集 (原文=訳文)",
                         "术语 (原文=译文)",
                     ),
-                    false,
                 );
             },
         );
@@ -1061,7 +1051,7 @@ impl Studio {
                     );
                 });
             });
-            edit(ui, &mut self.draft, &Config::key_path(p), "", true);
+            self.edit(ui, &Config::key_path(p), "");
             if self.draft.s(&Config::key_path(p)).is_empty() && !self.draft.key(p).is_empty() {
                 hint(
                     ui,
@@ -1088,48 +1078,14 @@ impl Studio {
         );
         card(ui, |ui| {
             if self.draft.b("/outbound/enabled") {
-                let mut mic = self.draft.s("/outbound/mic_device").to_owned();
-                device(
-                    ui,
-                    "mic",
-                    l.input(),
-                    &mut mic,
-                    &self.devices.inputs,
-                    l.auto_mic(),
-                );
-                self.draft.data["outbound"]["mic_device"] = mic.into();
-                check(
-                    ui,
-                    &mut self.draft,
-                    Config::speech_filter_path(false),
-                    l.speech_filter(),
-                );
-                let path = Config::nemotron_path(false);
-                let mut gpu = self.draft.b(path);
-                if filter_model_choice(
-                    ui,
-                    ("false", "setup"),
-                    &mut gpu,
-                    self.draft.b(Config::speech_filter_path(false)),
-                    l,
-                ) {
-                    *self.draft.data.pointer_mut(path).unwrap() = gpu.into();
-                }
-                let mut out = self.draft.s("/outbound/tts_device").to_owned();
-                device(
-                    ui,
-                    "out",
-                    l.output(),
-                    &mut out,
-                    &self.devices.outputs,
-                    l.default_device(),
-                );
-                self.draft.data["outbound"]["tts_device"] = out.into();
+                self.device(ui, "/outbound/mic_device", true);
+                self.filter_form(ui, false);
+                self.device(ui, "/outbound/tts_device", false);
                 hint(ui,l.t("VB-Cable을 쓰면 여기는 CABLE Input, 대화 앱의 마이크는 CABLE Output으로 선택하세요.","For VB-Cable, select CABLE Input here and CABLE Output as the microphone in your chat app.","VB-Cable はここで CABLE Input、通話アプリのマイクで CABLE Output を選択します。","使用 VB-Cable 时，此处选择 CABLE Input，通话应用的麦克风选择 CABLE Output。"));
                 let mut volume = self.draft.voice_volume();
                 let mut monitor = self.draft.s("/outbound/monitor_device").to_owned();
                 ui.add_enabled_ui(self.cable() == Cable::Ready, |ui| {
-                    voice_controls(ui, l, &mut volume, &mut monitor, &self.devices.outputs)
+                    self.voice_controls(ui, &mut volume, &mut monitor)
                 });
                 if volume != self.draft.voice_volume() {
                     self.draft.data["outbound"]["tts_gain"] = (f64::from(volume) / 100.).into();
@@ -1194,9 +1150,8 @@ impl Studio {
                             self.draft.data["outbound"]["text_only"] = text.into();
                         }
                     }
-                    check(
+                    self.check(
                         ui,
-                        &mut self.draft,
                         "/outbound/chatbox",
                         l.t(
                             "OSC 챗박스",
@@ -1205,9 +1160,8 @@ impl Studio {
                             "OSC 聊天框",
                         ),
                     );
-                    check(
+                    self.check(
                         ui,
-                        &mut self.draft,
                         "/control/feedback_chatbox",
                         l.t(
                             "번역 ON/OFF를 VRChat 챗박스에 표시",
@@ -1217,9 +1171,8 @@ impl Studio {
                         ),
                     );
                 }
-                check(
+                self.check(
                     ui,
-                    &mut self.draft,
                     "/inbound/play_audio",
                     l.t(
                         "상대방 번역 음성 듣기",
@@ -1229,20 +1182,10 @@ impl Studio {
                     ),
                 );
                 if self.draft.b("/inbound/play_audio") {
-                    let mut value = self.draft.s("/inbound/audio_device").into();
-                    device(
-                        ui,
-                        "inplay",
-                        l.output(),
-                        &mut value,
-                        &self.devices.outputs,
-                        l.default_device(),
-                    );
-                    self.draft.data["inbound"]["audio_device"] = value.into();
+                    self.device(ui, "/inbound/audio_device", false);
                 }
-                check(
+                self.check(
                     ui,
-                    &mut self.draft,
                     "/overlay/show_source",
                     l.t(
                         "자막에 원문 표시",
@@ -1251,26 +1194,9 @@ impl Studio {
                         "字幕显示原文",
                     ),
                 );
-                check(
+                self.filter_form(ui, true);
+                self.check(
                     ui,
-                    &mut self.draft,
-                    Config::speech_filter_path(true),
-                    l.speech_filter(),
-                );
-                let path = Config::nemotron_path(true);
-                let mut gpu = self.draft.b(path);
-                if filter_model_choice(
-                    ui,
-                    ("true", "setup"),
-                    &mut gpu,
-                    self.draft.b(Config::speech_filter_path(true)),
-                    l,
-                ) {
-                    *self.draft.data.pointer_mut(path).unwrap() = gpu.into();
-                }
-                check(
-                    ui,
-                    &mut self.draft,
                     "/inbound/vad_enabled",
                     l.t(
                         "상대방 음성만 감지",
@@ -1495,11 +1421,7 @@ impl Studio {
         let l = self.lang;
         let inbound = i == 1;
         let name = if inbound { l.incoming() } else { l.out() };
-        let path = if inbound {
-            "/dashboard/subtitles_on"
-        } else {
-            "/dashboard/translation_on"
-        };
+        let path = Config::switch_path(inbound);
         let direction = if inbound { "inbound" } else { "outbound" };
         let on = self.cfg.data[direction]["enabled"] == true && self.cfg.b(path);
         ui.horizontal(|ui| {
@@ -1576,11 +1498,7 @@ impl Studio {
                 self.change_lane(0, "/outbound/mic_device", mic.into(), ctx);
             }
         }
-        let p = if inbound {
-            "/inbound/target_language"
-        } else {
-            "/outbound/target_language"
-        };
+        let p = Config::target_path(inbound);
         let mut current = self.cfg.s(p).to_owned();
         ui.horizontal(|ui| {
             ui.label(
@@ -1682,7 +1600,7 @@ impl Studio {
             let mut monitor = self.cfg.s("/outbound/monitor_device").to_owned();
             let was = volume;
             ui.add_enabled_ui(self.cable() == Cable::Ready, |ui| {
-                voice_controls(ui, l, &mut volume, &mut monitor, &self.devices.outputs)
+                self.voice_controls(ui, &mut volume, &mut monitor)
             });
             if was != volume {
                 self.preview_volume(volume);
@@ -1776,36 +1694,106 @@ impl Studio {
             }
         }
     }
-}
-fn edit(ui: &mut Ui, c: &mut Config, path: &str, label: &str, password: bool) {
-    if !label.is_empty() {
-        ui.label(label);
-    }
-    let mut s = c
-        .data
-        .pointer(path)
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_owned();
-    let widget = if path.ends_with("glossary") {
-        TextEdit::multiline(&mut s).desired_rows(2)
-    } else {
-        TextEdit::singleline(&mut s)
-    };
-    if ui
-        .add(
-            widget
-                .hint_text(if password { "API key" } else { "" })
-                .margin(Margin::symmetric(10, 8))
-                .password(password)
-                .id_salt(path)
-                .desired_width(f32::INFINITY),
-        )
-        .changed()
-    {
-        if let Some(v) = c.data.pointer_mut(path) {
-            *v = s.into();
+    fn edit(&mut self, ui: &mut Ui, path: &str, label: &str) {
+        if !label.is_empty() {
+            ui.label(label);
         }
+        let password = path.ends_with("api_key");
+        let mut s = self
+            .draft
+            .data
+            .pointer(path)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_owned();
+        let widget = if path.ends_with("glossary") {
+            TextEdit::multiline(&mut s).desired_rows(2)
+        } else {
+            TextEdit::singleline(&mut s)
+        };
+        if ui
+            .add(
+                widget
+                    .hint_text(if password { "API key" } else { "" })
+                    .margin(Margin::symmetric(10, 8))
+                    .password(password)
+                    .id_salt(path)
+                    .desired_width(f32::INFINITY),
+            )
+            .changed()
+        {
+            if let Some(v) = self.draft.data.pointer_mut(path) {
+                *v = s.into();
+            }
+        }
+    }
+    fn check(&mut self, ui: &mut Ui, path: &str, label: &str) {
+        let mut b = self.draft.b(path);
+        if ui.checkbox(&mut b, label).changed() {
+            if let Some(v) = self.draft.data.pointer_mut(path) {
+                *v = b.into();
+            }
+        }
+    }
+    fn device(&mut self, ui: &mut Ui, path: &str, input: bool) {
+        let l = self.lang;
+        let mut value = self.draft.s(path).to_owned();
+        let (label, names, empty) = if input {
+            (l.input(), &self.devices.inputs, l.auto_mic())
+        } else {
+            (l.output(), &self.devices.outputs, l.default_device())
+        };
+        device(ui, path, label, &mut value, names, empty);
+        *self.draft.data.pointer_mut(path).unwrap() = value.into();
+    }
+    fn filter_form(&mut self, ui: &mut Ui, inbound: bool) {
+        let l = self.lang;
+        self.check(ui, Config::speech_filter_path(inbound), l.speech_filter());
+        let path = Config::nemotron_path(inbound);
+        let mut gpu = self.draft.b(path);
+        let id = (["false", "true"][usize::from(inbound)], "setup");
+        let enabled = self.draft.b(Config::speech_filter_path(inbound));
+        if filter_model_choice(ui, id, &mut gpu, enabled, l) {
+            *self.draft.data.pointer_mut(path).unwrap() = gpu.into();
+        }
+    }
+    fn toggle_lane(&mut self, i: usize, ctx: &Context) {
+        let path = Config::switch_path(i == 1);
+        self.change_lane(i, path, (!self.cfg.b(path)).into(), ctx);
+    }
+    fn voice_controls(&self, ui: &mut Ui, volume: &mut i32, monitor: &mut String) {
+        let (l, outputs) = (self.lang, &self.devices.outputs);
+        let row_width = ui.available_width();
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label(RichText::new(l.voice_volume()).color(MUTE));
+            ui.spacing_mut().slider_width = (row_width - label.rect.width() - 84.).clamp(88., 210.);
+            ui.visuals_mut().widgets.inactive.bg_fill = LINE;
+            ui.visuals_mut().selection.bg_fill = SKY;
+            ui.add(Slider::new(volume, 0..=200).suffix("%").trailing_fill(true))
+                .labelled_by(label.id);
+        });
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label(RichText::new(l.monitor()).color(MUTE));
+            ComboBox::from_id_salt("voice_monitor")
+                .width((row_width - label.rect.width() - 20.).clamp(88., 320.))
+                .truncate()
+                .selected_text(named(or(monitor, l.monitor_off())))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(monitor, String::new(), l.monitor_off());
+                    let selected = crate::setup::selected_output(outputs, monitor).to_owned();
+                    for name in outputs {
+                        if ui
+                            .selectable_label(selected == *name, named(name))
+                            .clicked()
+                        {
+                            monitor.clone_from(name);
+                        }
+                    }
+                })
+                .response
+                .labelled_by(label.id)
+                .on_hover_text(or(monitor, l.monitor_off()));
+        });
     }
 }
 fn send_mode_control(ui: &mut Ui, l: Lang, cable: Cable, cfg: &Config) -> Option<bool> {
@@ -1869,14 +1857,6 @@ fn filter_model_choice(
             });
     });
     previous != *gpu
-}
-fn check(ui: &mut Ui, c: &mut Config, path: &str, label: &str) {
-    let mut b = c.b(path);
-    if ui.checkbox(&mut b, label).changed() {
-        if let Some(v) = c.data.pointer_mut(path) {
-            *v = b.into();
-        }
-    }
 }
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
@@ -1972,18 +1952,8 @@ impl eframe::App for Studio {
                 Action::Translation(on) => {
                     self.change_lane(0, "/dashboard/translation_on", on.into(), ctx)
                 }
-                Action::ToggleTranslation => self.change_lane(
-                    0,
-                    "/dashboard/translation_on",
-                    (!self.cfg.b("/dashboard/translation_on")).into(),
-                    ctx,
-                ),
-                Action::ToggleSubtitles => self.change_lane(
-                    1,
-                    "/dashboard/subtitles_on",
-                    (!self.cfg.b("/dashboard/subtitles_on")).into(),
-                    ctx,
-                ),
+                Action::ToggleTranslation => self.toggle_lane(0, ctx),
+                Action::ToggleSubtitles => self.toggle_lane(1, ctx),
                 Action::Language(s) => {
                     self.change_lane(0, "/outbound/target_language", s.into(), ctx)
                 }
@@ -2202,52 +2172,4 @@ impl eframe::App for Studio {
         self.stop();
         self.updates.install(false);
     }
-}
-
-fn voice_controls(
-    ui: &mut Ui,
-    l: Lang,
-    volume: &mut i32,
-    monitor: &mut String,
-    outputs: &[String],
-) {
-    let row_width = ui.available_width();
-    ui.horizontal_wrapped(|ui| {
-        let label = ui.label(RichText::new(l.voice_volume()).color(MUTE));
-        ui.spacing_mut().slider_width = (row_width - label.rect.width() - 84.).clamp(88., 210.);
-        ui.visuals_mut().widgets.inactive.bg_fill = LINE;
-        ui.visuals_mut().selection.bg_fill = SKY;
-        ui.add(Slider::new(volume, 0..=200).suffix("%").trailing_fill(true))
-            .labelled_by(label.id);
-    });
-    ui.horizontal_wrapped(|ui| {
-        let label = ui.label(RichText::new(l.monitor()).color(MUTE));
-        ComboBox::from_id_salt("voice_monitor")
-            .width((row_width - label.rect.width() - 20.).clamp(88., 320.))
-            .truncate()
-            .selected_text(named(if monitor.is_empty() {
-                l.monitor_off()
-            } else {
-                monitor.as_str()
-            }))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(monitor, String::new(), l.monitor_off());
-                let selected = crate::setup::selected_output(outputs, monitor).to_owned();
-                for name in outputs {
-                    if ui
-                        .selectable_label(selected == *name, named(name))
-                        .clicked()
-                    {
-                        monitor.clone_from(name);
-                    }
-                }
-            })
-            .response
-            .labelled_by(label.id)
-            .on_hover_text(if monitor.is_empty() {
-                l.monitor_off()
-            } else {
-                monitor.as_str()
-            });
-    });
 }

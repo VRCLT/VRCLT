@@ -4,10 +4,12 @@ use super::panel_ui::Part;
 use super::panel_ui::{Icon, r};
 use super::{
     Panel, View,
+    dashboard::title,
     menu::{Command, Menu, MicStatus},
 };
 use crate::{
-    labels::{LANGUAGES, Lang, lang_name},
+    config::Config,
+    labels::{LANGUAGES, Lang, lang_name, or},
     theme::{CANVAS, INK, LINE, MINT, MUTE, PAPER, SKY, SOFT, TEXT},
 };
 pub const WIDTH: i32 = 720;
@@ -37,12 +39,8 @@ impl Layout {
                 "qwen" => "Qwen",
                 _ => "Gemini",
             },
-            Screen::Settings => l.t("설정", "Settings", "設定", "设置"),
             Screen::Captions => l.t("자막 설정", "Caption settings", "字幕設定", "字幕设置"),
-            Screen::Placement => l.t("패널 배치", "Panel placement", "パネル配置", "面板位置"),
-            Screen::Microphones => l.t("마이크", "Microphone", "マイク", "麦克风"),
-            Screen::Voice { .. } => l.voice_output(),
-            Screen::Interface => l.t("화면 언어", "Interface language", "表示言語", "界面语言"),
+            Screen::Interface => l.interface_language(),
             Screen::Languages { inbound, .. } => {
                 if inbound {
                     l.incoming()
@@ -50,28 +48,17 @@ impl Layout {
                     l.out()
                 }
             }
+            screen => title(screen, l),
         };
+        let live = menu.screen == Screen::Live;
         self.label(
-            r(
-                218,
-                13,
-                if menu.screen == Screen::Live {
-                    139
-                } else {
-                    450
-                },
-                54,
-            ),
+            r(218, 13, if live { 139 } else { 450 }, 54),
             section,
-            if menu.screen == Screen::Live { 27 } else { 31 },
+            if live { 27 } else { 31 },
             true,
-            if menu.screen == Screen::Live {
-                MUTE
-            } else {
-                TEXT
-            },
+            if live { MUTE } else { TEXT },
         );
-        if menu.screen == Screen::Live {
+        if live {
             self.fill(r(376, 34, 10, 10), 5, if v.running { MINT } else { MUTE });
             self.label(
                 r(396, 16, 116, 46),
@@ -104,21 +91,9 @@ impl Layout {
     fn footer(&mut self, screen: Screen, l: Lang) {
         self.fill(r(24, 394, 672, 1), 0, LINE);
         let live = matches!(screen, Screen::Live | Screen::Languages { .. });
-        for (i, id, label, dest, active) in [
-            (
-                0,
-                Icon::Talk,
-                l.t("통역 콘솔", "Console", "通訳コンソール", "翻译控制台"),
-                Screen::Live,
-                live,
-            ),
-            (
-                1,
-                Icon::Settings,
-                l.t("설정", "Settings", "設定", "设置"),
-                Screen::Settings,
-                !live,
-            ),
+        for (i, id, dest, active) in [
+            (0, Icon::Talk, Screen::Live, live),
+            (1, Icon::Settings, Screen::Settings, !live),
         ] {
             let x = 24 + i * 342;
             self.button(
@@ -130,7 +105,7 @@ impl Layout {
             self.icon(x + 44, 421, 26, id, if active { SKY } else { MUTE });
             self.center(
                 r(x + 73, 409, 194, 50),
-                label,
+                title(dest, l),
                 28,
                 true,
                 if active { TEXT } else { MUTE },
@@ -191,16 +166,8 @@ impl Layout {
             let inbound = i == 1;
             let x = 24 + i * 344;
             let width = 328;
-            let on = c.b(if inbound {
-                "/dashboard/subtitles_on"
-            } else {
-                "/dashboard/translation_on"
-            });
-            let code = c.s(if inbound {
-                "/inbound/target_language"
-            } else {
-                "/outbound/target_language"
-            });
+            let on = c.b(Config::switch_path(inbound));
+            let code = c.s(Config::target_path(inbound));
             self.surface(r(x, y, width, 374 - y), 15, PAPER, Some(LINE), None);
             self.button(
                 r(x + 6, y + 6, width - 12, 66),
@@ -276,12 +243,7 @@ impl Layout {
                 Screen::Microphones,
                 MINT,
             ),
-            (
-                Icon::Globe,
-                l.t("화면 언어", "Interface language", "表示言語", "界面语言"),
-                Screen::Interface,
-                SKY,
-            ),
+            (Icon::Globe, l.interface_language(), Screen::Interface, SKY),
         ]
         .into_iter()
         .enumerate()
@@ -375,11 +337,7 @@ impl Layout {
             }
             self.label(
                 r(73, y, 607, 41),
-                if name.is_empty() {
-                    l.monitor_off()
-                } else {
-                    name
-                },
+                or(name, l.monitor_off()),
                 25,
                 selected,
                 TEXT,
@@ -511,11 +469,7 @@ impl Layout {
     }
     fn languages(&mut self, v: &View, l: Lang, inbound: bool, page: usize) {
         let list = available(v, inbound);
-        let current = v.cfg.s(if inbound {
-            "/inbound/target_language"
-        } else {
-            "/outbound/target_language"
-        });
+        let current = v.cfg.s(Config::target_path(inbound));
         let last = list.len().saturating_sub(1) / 9;
         let page = page.min(last);
         self.label(
@@ -566,18 +520,10 @@ impl Layout {
         }
     }
     fn interface(&mut self, l: Lang) {
-        for (i, (code, lang)) in [
-            ("ko", Lang::Ko),
-            ("en", Lang::En),
-            ("ja", Lang::Ja),
-            ("zh", Lang::Zh),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (i, code) in Lang::CODES.into_iter().enumerate() {
             let x = 24 + (i % 2) as i32 * 344;
             let y = 100 + (i / 2) as i32 * 144;
-            let sel = lang == l;
+            let sel = Lang::new(code) == l;
             self.button(
                 r(x, y, 328, 129),
                 if sel { SOFT } else { PAPER },
@@ -724,11 +670,7 @@ pub(super) fn available(view: &View, inbound: bool) -> Vec<&str> {
         .into_iter()
         .flatten()
         .filter_map(|s| s.as_str());
-    let current = c.s(if inbound {
-        "/inbound/target_language"
-    } else {
-        "/outbound/target_language"
-    });
+    let current = c.s(Config::target_path(inbound));
     let mut result = Vec::new();
     for code in favorites
         .chain(["ko", "en", "ja", "zh-Hans", "zh-Hant", current])

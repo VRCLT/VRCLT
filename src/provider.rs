@@ -22,8 +22,6 @@ use tokio_tungstenite::{
 };
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 const GEMINI: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
-const SONIOX: &str = "wss://stt-rt.soniox.com/transcribe-websocket";
-const TTS: &str = "wss://tts-rt.soniox.com/tts-websocket";
 fn message(v: Value) -> Message {
     Message::text(v.to_string())
 }
@@ -75,7 +73,10 @@ fn endpoint(c: &Config, p: &str) -> Result<String> {
             "wss://api.openai.com/v1/realtime/translations?model={}",
             c.s("/openai/model")
         )),
-        "soniox" => Ok(SONIOX.into()),
+        "soniox" => Ok(format!(
+            "wss://{}/transcribe-websocket",
+            c.soniox_host("stt-rt")
+        )),
         "qwen" => {
             let base = c.s("/qwen/base_url");
             let id = c.s("/qwen/workspace_id");
@@ -180,6 +181,13 @@ fn setup(c: &Config, p: &str, inbound: bool, speak: bool) -> Result<Value> {
             let mut s = json!({"model":model,"audio_format":"pcm_s16le","sample_rate":16000,"num_channels":1,"enable_language_identification":true,"enable_speaker_diarization":true,"enable_endpoint_detection":true,"max_endpoint_delay_ms":3000,"translation":{"type":"one_way","target_language":dst}});
             if model == "stt-rt-v6" {
                 s["endpoint_sensitivity"] = json!(-0.3);
+            }
+            if c.b("/soniox/quick_endpoints") {
+                // Soniox's suggested low-latency settings: sentences become final sooner
+                // and long speech is split into more of them.
+                s["endpoint_latency_adjustment_level"] = json!(2);
+                s["endpoint_sensitivity"] = json!(0.3);
+                s["max_endpoint_delay_ms"] = json!(1500);
             }
             let terms: Vec<_> = gloss(glossary)
                 .map(|(a, b)| json!({"source":a,"target":b}))
@@ -333,7 +341,8 @@ pub async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
             let (tx, rx) = mpsc::channel(128);
             let run = stream(&cfg, p, &lane, speak, &mut ws, tx, &mut sent_voice);
             if speak && p == "soniox" {
-                let speech_output = speech(&cfg, &lane, &key, rx, TTS);
+                let tts = format!("wss://{}/tts-websocket", cfg.soniox_host("tts-rt"));
+                let speech_output = speech(&cfg, &lane, &key, rx, &tts);
                 tokio::pin!(speech_output);
                 tokio::select! {
                     result = run => {
@@ -1376,7 +1385,28 @@ mod tests {
             let opts = setup(&c, "soniox", inbound, false).unwrap();
             assert!(opts.get("language_hints").is_none());
             assert_eq!(opts["enable_language_identification"], true);
+            assert_eq!(opts["endpoint_sensitivity"], -0.3);
+            assert!(opts.get("endpoint_latency_adjustment_level").is_none());
         }
+        assert!(
+            endpoint(&c, "soniox")
+                .unwrap()
+                .starts_with("wss://stt-rt.soniox.com/")
+        );
+        c.data["soniox"]["region"] = "jp".into();
+        c.data["soniox"]["quick_endpoints"] = true.into();
+        assert!(
+            endpoint(&c, "soniox")
+                .unwrap()
+                .starts_with("wss://stt-rt.jp.soniox.com/")
+        );
+        assert_eq!(c.soniox_host("api"), "api.jp.soniox.com");
+        let quick = setup(&c, "soniox", false, false).unwrap();
+        assert_eq!(quick["endpoint_latency_adjustment_level"], 2);
+        assert_eq!(quick["max_endpoint_delay_ms"], 1500);
+        c.data["soniox"]["region"] = "moon".into();
+        assert_eq!(c.soniox_host("api"), "api.soniox.com");
+        c.data["soniox"]["quick_endpoints"] = false.into();
         let gemini = setup(&c, "gemini", false, true).unwrap();
         assert_eq!(gemini["setup"]["model"], "models/gemini-4-live-translate");
         assert_eq!(
@@ -1544,23 +1574,25 @@ mod tests {
     /// Speaks a recording into a real session and prints when each caption change and the
     /// translated voice arrive, so end-of-sentence handling can be timed per engine.
     #[tokio::test]
-    #[ignore = "Uses a real session with the saved key: VRCLT_LIVE_PCM (16 kHz mono speech), optional VRCLT_LIVE_ENGINE, _MODEL, _TARGET, _SENTENCES, _LISTEN_SEC"]
+    #[ignore = "Uses a real session with the saved key: VRCLT_LIVE_PCM (mono speech at 16 kHz, 24 kHz for openai), optional VRCLT_LIVE_ENGINE, _MODEL, _TARGET, _SENTENCES, _LISTEN_SEC"]
     async fn live_session_delivers_the_whole_translation() -> Result<()> {
         let var = |name: &str, default: &str| std::env::var(name).unwrap_or(default.into());
         let pcm = std::fs::read(std::env::var_os("VRCLT_LIVE_PCM").context("Missing speech")?)?;
         let mut cfg = Config::load(&Config::path())?;
-        cfg.data["provider"] = var("VRCLT_LIVE_ENGINE", "gemini").into();
+        let engine = var("VRCLT_LIVE_ENGINE", "gemini");
+        let rate = if engine == "openai" { 24000 } else { 16000 };
+        cfg.data["provider"] = engine.into();
         cfg.data["outbound"]["target_language"] = var("VRCLT_LIVE_TARGET", "ko").into();
         cfg.data["outbound"]["glossary"] = "".into();
         if let Ok(model) = std::env::var("VRCLT_LIVE_MODEL") {
             cfg.data["model"] = model.into();
         }
         let listen = Duration::from_secs_f64(var("VRCLT_LIVE_LISTEN_SEC", "9").parse()?);
-        let lane = Arc::new(Lane::new(false, 16000, true, Default::default(), None));
+        let lane = Arc::new(Lane::new(false, rate, true, Default::default(), None));
         let session = tokio::spawn(supervise(cfg, lane.clone(), true));
         for sentence in 1..=var("VRCLT_LIVE_SENTENCES", "1").parse::<u32>()? {
             let start = Instant::now();
-            for (i, frame) in pcm.chunks(512).enumerate() {
+            for (i, frame) in pcm.chunks(rate * 32 / 1000).enumerate() {
                 *lane.last_voice.lock() = Some(Instant::now());
                 lane.input.push(frame);
                 lane.wake.notify_one();

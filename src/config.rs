@@ -1,3 +1,4 @@
+use crate::labels::{Lang, or};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::{
@@ -52,8 +53,27 @@ impl Config {
             "/outbound/speech_filter"
         }
     }
+    pub fn target_path(inbound: bool) -> &'static str {
+        if inbound {
+            "/inbound/target_language"
+        } else {
+            "/outbound/target_language"
+        }
+    }
+    pub fn switch_path(inbound: bool) -> &'static str {
+        if inbound {
+            "/dashboard/subtitles_on"
+        } else {
+            "/dashboard/translation_on"
+        }
+    }
+    /// The interface language: the saved one, or else the system's.
+    pub fn lang(&self, locale: &str) -> Lang {
+        Lang::new(or(self.s("/ui/lang"), locale))
+    }
     pub fn load(path: &Path) -> Result<Self> {
         let mut cfg = Self::default();
+        let current = cfg.data["config_version"].clone();
         let contents = match fs::read_to_string(path) {
             Ok(s) => s,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(cfg),
@@ -93,7 +113,7 @@ impl Config {
         if version < 1 && cfg.s("/model") == GEMINI_MODELS[1].0 {
             cfg.data["model"] = GEMINI_MODELS[0].0.into();
         }
-        cfg.data["config_version"] = Self::default().data["config_version"].clone();
+        cfg.data["config_version"] = current;
         if let Some(lines) = cfg.data["outbound"]["glossary"].as_array() {
             let terms = lines
                 .iter()
@@ -188,6 +208,13 @@ impl Config {
         }
         let p = self.s("/provider");
         if ENGINES.contains(&p) { p } else { "gemini" }
+    }
+    /// A Soniox host such as `stt-rt` in the region the key belongs to.
+    pub fn soniox_host(&self, service: &str) -> String {
+        match self.s("/soniox/region") {
+            region @ ("eu" | "jp" | "in") => format!("{service}.{region}.soniox.com"),
+            _ => format!("{service}.soniox.com"),
+        }
     }
     /// The selected Gemini model as shown to the user; an unlisted id is shown as is.
     pub fn gemini_model(&self) -> &str {

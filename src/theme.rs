@@ -12,7 +12,6 @@ pub const PAPER: Color32 = Color32::from_rgb(34, 41, 55);
 pub const TEXT: Color32 = Color32::from_rgb(237, 242, 247);
 pub const LINE: Color32 = Color32::from_rgb(62, 73, 92);
 pub const SKY: Color32 = Color32::from_rgb(152, 204, 248);
-pub const BLUE: Color32 = Color32::from_rgb(152, 204, 248);
 pub const MINT: Color32 = Color32::from_rgb(140, 209, 196);
 pub const SOFT: Color32 = Color32::from_rgb(44, 66, 87);
 pub const ALERT: Color32 = Color32::from_rgb(255, 181, 141);
@@ -53,14 +52,6 @@ impl Scripts {
     }
 }
 static ACTIVE: AtomicU8 = AtomicU8::new(0);
-/// The console sets the scripts from the saved settings. The caption windows and
-/// the headset panels draw on other threads and follow on their next frame.
-pub fn set_scripts(scripts: Scripts) {
-    ACTIVE.store(
-        u8::from(scripts.chinese_ui) | u8::from(scripts.chinese) << 1,
-        Ordering::Relaxed,
-    );
-}
 pub fn scripts() -> Scripts {
     let bits = ACTIVE.load(Ordering::Relaxed);
     Scripts {
@@ -68,10 +59,15 @@ pub fn scripts() -> Scripts {
         chinese: bits & 2 != 0,
     }
 }
+/// The console sets the scripts from the saved settings. The caption windows and
+/// the headset panels draw on other threads and follow on their next frame.
 /// Called every frame: does nothing until the settings change what is shown.
 pub fn apply_scripts(ctx: &Context, wanted: Scripts) {
     if wanted != scripts() {
-        set_scripts(wanted);
+        ACTIVE.store(
+            u8::from(wanted.chinese_ui) | u8::from(wanted.chinese) << 1,
+            Ordering::Relaxed,
+        );
         ctx.set_fonts(fonts(wanted));
     }
 }
@@ -224,13 +220,13 @@ pub fn setup(ctx: &Context) {
     v.window_fill = PAPER;
     v.extreme_bg_color = INK;
     v.override_text_color = Some(TEXT);
-    v.hyperlink_color = BLUE;
+    v.hyperlink_color = SKY;
     v.widgets.inactive.bg_fill = PAPER;
     v.widgets.inactive.weak_bg_fill = PAPER;
     v.widgets.inactive.bg_stroke = Stroke::new(1_f32, LINE);
     v.widgets.hovered.bg_fill = SOFT;
     v.widgets.hovered.weak_bg_fill = SOFT;
-    v.widgets.hovered.bg_stroke = Stroke::new(1_f32, BLUE);
+    v.widgets.hovered.bg_stroke = Stroke::new(1_f32, SKY);
     v.selection.bg_fill = SOFT;
     v.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, LINE);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1_f32, TEXT);
@@ -268,7 +264,7 @@ pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 pub fn primary(ui: &mut Ui, text: &str) -> Response {
     ui.add(
         Button::new(bold(text, 16.).color(INK))
-            .fill(BLUE)
+            .fill(SKY)
             .stroke(Stroke::NONE)
             .min_size(vec2(130., 38.))
             .corner_radius(7),
@@ -298,17 +294,9 @@ pub fn mark(p: &Painter, pos: Pos2, size: f32) {
         ));
     }
 }
-pub fn choice(
-    ui: &mut Ui,
-    id: &str,
-    title: &str,
-    description: &str,
-    tag: &str,
-    selected: bool,
-) -> bool {
+pub fn choice(ui: &mut Ui, id: &str, title: &str, description: &str, selected: bool) -> bool {
     let w = ui.available_width();
-    let h = if description.is_empty() { 48. } else { 66. };
-    let (r, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 66.), Sense::click());
     let p = ui.painter();
     p.rect(
         r,
@@ -316,7 +304,7 @@ pub fn choice(
         if selected { SOFT } else { PAPER },
         Stroke::new(
             if selected { 1.7_f32 } else { 1_f32 },
-            if selected { BLUE } else { LINE },
+            if selected { SKY } else { LINE },
         ),
         StrokeKind::Inside,
     );
@@ -324,49 +312,28 @@ pub fn choice(
     p.circle_stroke(
         center,
         7.,
-        Stroke::new(1.7_f32, if selected { BLUE } else { MUTE }),
+        Stroke::new(1.7_f32, if selected { SKY } else { MUTE }),
     );
     if selected {
-        p.circle_filled(center, 3.6, BLUE);
+        p.circle_filled(center, 3.6, SKY);
     }
-    let y = if description.is_empty() {
-        r.center().y
-    } else {
-        r.top() + 21.
-    };
-    let rect = p.text(
-        pos2(r.left() + 44., y),
+    p.text(
+        pos2(r.left() + 44., r.top() + 21.),
         Align2::LEFT_CENTER,
         title,
         FontId::new(18., FontFamily::Name("Heading".into())),
         TEXT,
     );
-    if !tag.is_empty() {
-        p.text(
-            pos2(rect.right() + 12., y),
-            Align2::LEFT_CENTER,
-            tag,
-            FontId::proportional(13.),
-            BLUE,
-        );
-    }
-    if !description.is_empty() {
-        p.text(
-            pos2(r.left() + 44., r.top() + 45.),
-            Align2::LEFT_CENTER,
-            description,
-            FontId::proportional(14.),
-            MUTE,
-        );
-    }
+    p.text(
+        pos2(r.left() + 44., r.top() + 45.),
+        Align2::LEFT_CENTER,
+        description,
+        FontId::proportional(14.),
+        MUTE,
+    );
     resp.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, selected, id));
     if resp.has_focus() {
-        p.rect_stroke(
-            r.shrink(3.),
-            6,
-            Stroke::new(1_f32, BLUE),
-            StrokeKind::Inside,
-        );
+        p.rect_stroke(r.shrink(3.), 6, Stroke::new(1_f32, SKY), StrokeKind::Inside);
     }
     resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }

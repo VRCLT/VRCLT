@@ -2,7 +2,7 @@
 use crate::{
     audio::voice_sample::{self, Capture, CaptureMode},
     config::Config,
-    labels::Lang,
+    labels::{Lang, or},
     theme,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -19,7 +19,6 @@ use std::{
 };
 use tokio::runtime::Runtime;
 
-const API: &str = "https://api.soniox.com/v1";
 struct Voice {
     id: String,
     name: String,
@@ -241,11 +240,12 @@ impl Voices {
     fn run(&mut self, cmd: Command, rt: &Runtime, c: &Config, ctx: egui::Context) {
         let key = c.key("soniox");
         let model = c.s("/soniox/tts_model").to_owned();
+        let api = format!("https://{}/v1", c.soniox_host("api"));
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
         self.error.clear();
         rt.spawn(async move {
-            let _ = tx.send(perform(API, cmd, key, model).await);
+            let _ = tx.send(perform(&api, cmd, key, model).await);
             ctx.request_repaint();
         });
     }
@@ -382,13 +382,8 @@ impl Voices {
         }
         let mut close = false;
         let idle = self.rx.is_none();
-        let frame = egui::Frame::new()
-            .fill(theme::PAPER)
-            .inner_margin(22)
-            .corner_radius(12)
-            .stroke(egui::Stroke::new(1_f32, theme::LINE));
         let modal = egui::Modal::new(egui::Id::new("soniox-voice-studio"))
-            .frame(frame)
+            .frame(theme::card_frame().inner_margin(22).corner_radius(12))
             .show(ctx, |ui| {
                 ui.set_width((ctx.screen_rect().width() - 84.).clamp(280., 670.));
                 ui.horizontal(|ui| {
@@ -678,14 +673,7 @@ impl Voices {
                     limit / 60,
                     limit % 60
                 ));
-                theme::hint(
-                    ui,
-                    if mic.is_empty() {
-                        l.default_device()
-                    } else {
-                        mic
-                    },
-                );
+                theme::hint(ui, or(mic, l.default_device()));
             });
             if let Some(cap) = &self.capture {
                 theme::meter(ui, cap.progress().level, false);

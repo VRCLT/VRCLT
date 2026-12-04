@@ -1,4 +1,5 @@
 use super::*;
+use crate::labels::Lang;
 use wrist::Screen;
 
 #[test]
