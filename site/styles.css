@@ -107,7 +107,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-v
    the copy, wherever the line appears, including as the other speaker's words. */
 :is(.lyric, .line, .said, .means, .echo):is(:lang(ja), :lang(zh)) { word-break: keep-all; overflow-wrap: anywhere; }
 /* Japanese runs longer: a size that keeps each sung sentence on one line. */
-:lang(ja) { --sung: clamp(2.15rem, 7.6vw, 7rem); }
+:lang(ja) { --sung: clamp(2rem, 6.4vw, 5.9rem); }
 .lyric { font-size: var(--sung); line-height: 1.08; }
 h2.line { font-size: var(--line); line-height: 1.18; }
 .js .line { opacity: var(--waiting); transition: opacity 0.6s var(--ease); }

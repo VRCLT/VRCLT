@@ -32,7 +32,7 @@ def social_image(assets: Path) -> None:
     draw = ImageDraw.Draw(canvas)
     font = ROOT / "assets" / "fonts" / "PretendardJP-Regular.otf"
     bold = ROOT / "assets" / "fonts" / "PretendardJP-Bold.otf"
-    draw.text((92, 340), "You talk. I’ll translate.",
+    draw.text((92, 340), "Just talk. We’ll translate.",
               font=ImageFont.truetype(str(bold), 62), fill="#FFFFFF")
     draw.text((94, 440), "Live voice translation and captions for VRChat and Discord",
               font=ImageFont.truetype(str(font), 27), fill="#C8FF4F")

@@ -59,6 +59,9 @@ promoted.
 - Name: VRCLT. Logo and icon assets live in `docs/brand/`.
 - VRCLT is an independent project and is not affiliated with VRChat, Discord
   or Valve; the footer says so.
+- Copy speaks politely. Korean uses the polite register (존댓말) in headlines as
+  well as body text, and the translations follow it; the maintainer rejected casual
+  banmal headlines on 2026-12-05.
 - Visual direction requested for the redesign (maintainer's words, 2026-12-05):
   contest-grade, striking within two seconds, hard-working copy, one playful
   mouse pointer, more colorful yet with refined passages, a Gen-Z feel.
