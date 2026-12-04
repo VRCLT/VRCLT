@@ -1,1 +1,1 @@
-[VRCLT 2.0 — English documentation](README.md)
+[VRCLT — English documentation](README.md)
