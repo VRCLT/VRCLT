@@ -576,3 +576,55 @@ fn export_headset_previews() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "writes captions in scripts outside the bundled fonts to VRCLT_PREVIEW_DIR"]
+fn export_world_script_captions() -> Result<()> {
+    use crate::captions::{Row, TextRenderer};
+    use eframe::egui::Color32;
+    let dir = std::path::PathBuf::from(
+        std::env::var_os("VRCLT_PREVIEW_DIR").context("VRCLT_PREVIEW_DIR")?,
+    );
+    let text = TextRenderer::pinned(Default::default(), true);
+    let rows: Vec<_> = [
+        ("สวัสดีครับ ยินดีที่ได้รู้จัก", "안녕하세요, 만나서 반갑습니다."),
+        ("नमस्ते, आप कैसे हैं?", "안녕하세요, 어떻게 지내세요?"),
+        (
+            "Xin chào, rất vui được gặp bạn.",
+            "안녕하세요, 만나서 반가워요.",
+        ),
+        (
+            "Привет! Γειά σου! مرحبا שלום",
+            "러시아어, 그리스어, 아랍어, 히브리어",
+        ),
+        ("မင်္ဂလာပါ ሰላም বাংলা தமிழ்", "버마어, 암하라어, 벵골어, 타밀어"),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, (source, text))| {
+        let caption = Caption {
+            source: (*source).into(),
+            text: (*text).into(),
+            speaker: (i % 2 + 1).to_string(),
+        };
+        Row::new(&caption, Lang::Ko, true, false, false)
+    })
+    .collect();
+    let height = 560 * CAPTION_DENSITY;
+    let bg = Color32::from_rgba_unmultiplied(10, 10, 12, 185);
+    let mut image = vec![bg; W * height];
+    text.draw(&rows, W, height, 27. * CAPTION_DENSITY as f32, &mut image);
+    let pixels: Vec<_> = image
+        .into_iter()
+        .flat_map(|p| caption_rgba(p, bg, bg.to_srgba_unmultiplied()))
+        .collect();
+    let file = dir.join("world-scripts.png");
+    image::save_buffer(
+        file,
+        &pixels,
+        W as u32,
+        height as u32,
+        image::ColorType::Rgba8,
+    )?;
+    Ok(())
+}
