@@ -1,0 +1,425 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-04T18:59:19+00:00",
+  "title": "Design System: VRCLT site",
+  "extensions": {
+    "colorMeta": {
+      "pink": {
+        "role": "primary",
+        "displayName": "Fluorescent Pink",
+        "canonical": "#ff4f9a",
+        "tonalRamp": [
+          "oklch(15% 0.061 359)",
+          "oklch(26% 0.103 359)",
+          "oklch(38% 0.150 359)",
+          "oklch(50% 0.197 359)",
+          "oklch(61% 0.220 359)",
+          "oklch(72% 0.187 359)",
+          "oklch(84% 0.094 359)",
+          "oklch(95% 0.026 359)"
+        ]
+      },
+      "blue": {
+        "role": "primary",
+        "displayName": "Spot Blue",
+        "canonical": "#3566e8",
+        "tonalRamp": [
+          "oklch(15% 0.092 265)",
+          "oklch(26% 0.143 265)",
+          "oklch(38% 0.184 265)",
+          "oklch(50% 0.204 265)",
+          "oklch(61% 0.204 265)",
+          "oklch(72% 0.140 265)",
+          "oklch(84% 0.077 265)",
+          "oklch(95% 0.023 265)"
+        ]
+      },
+      "sun": {
+        "role": "secondary",
+        "displayName": "Sunflower",
+        "canonical": "#ffd21f",
+        "tonalRamp": [
+          "oklch(15% 0.031 93)",
+          "oklch(26% 0.052 93)",
+          "oklch(38% 0.076 93)",
+          "oklch(50% 0.099 93)",
+          "oklch(61% 0.121 93)",
+          "oklch(72% 0.143 93)",
+          "oklch(84% 0.113 93)",
+          "oklch(95% 0.061 93)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Key Black",
+        "canonical": "#1b1a1f",
+        "tonalRamp": [
+          "oklch(15% 0.004 295)",
+          "oklch(26% 0.007 295)",
+          "oklch(38% 0.009 295)",
+          "oklch(50% 0.010 295)",
+          "oklch(61% 0.010 295)",
+          "oklch(72% 0.009 295)",
+          "oklch(84% 0.006 295)",
+          "oklch(95% 0.003 295)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Warm Paper",
+        "canonical": "#f4efe3",
+        "tonalRamp": [
+          "oklch(15% 0.008 88)",
+          "oklch(26% 0.012 88)",
+          "oklch(38% 0.015 88)",
+          "oklch(50% 0.017 88)",
+          "oklch(61% 0.017 88)",
+          "oklch(72% 0.015 88)",
+          "oklch(84% 0.011 88)",
+          "oklch(95% 0.006 88)"
+        ]
+      },
+      "soft": {
+        "role": "neutral",
+        "displayName": "Soft Ink",
+        "canonical": "#4b4658",
+        "tonalRamp": [
+          "oklch(15% 0.014 298)",
+          "oklch(26% 0.021 298)",
+          "oklch(38% 0.027 298)",
+          "oklch(50% 0.030 298)",
+          "oklch(61% 0.030 298)",
+          "oklch(72% 0.027 298)",
+          "oklch(84% 0.020 298)",
+          "oklch(95% 0.011 298)"
+        ]
+      },
+      "screen": {
+        "role": "neutral",
+        "displayName": "Screen Grey",
+        "canonical": "#33343a",
+        "tonalRamp": [
+          "oklch(15% 0.005 278)",
+          "oklch(26% 0.007 278)",
+          "oklch(38% 0.010 278)",
+          "oklch(50% 0.011 278)",
+          "oklch(61% 0.011 278)",
+          "oklch(72% 0.010 278)",
+          "oklch(84% 0.007 278)",
+          "oklch(95% 0.004 278)"
+        ]
+      },
+      "on-blue": {
+        "role": "neutral",
+        "displayName": "White on Blue",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(50% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The headline: two sentences, the first black and the second blue, sized to its column with container units and a per-language --fit. clamp(1.7rem, calc(100cqw / var(--fit)), 4.3rem) at 46rem and below."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Section headings (--h2)."
+      },
+      "line": {
+        "displayName": "Line",
+        "purpose": "The sentence inside a speech bubble, sized to the sheet with container units."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Step titles and the headset note; the download label, ribbon text, engine names and questions sit close to it."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Paragraphs in black. The root size: 16px up to a window about 1420px wide, rising to 19px at about 2090px."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Header links, the language menu and audio-route chips; smaller labels (tags, speaker labels, ruler and screen labels) keep the weight."
+      },
+      "fine": {
+        "displayName": "Fine",
+        "purpose": "Notes in soft ink beside sample data and under the measured number."
+      }
+    },
+    "shadows": [
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 0.3rem #f4efe3, 0 0 0 0.5rem #3566e8",
+        "purpose": "The only box-shadow in the stylesheet, and not elevation: the focus ring on printed controls (download, tags), whose outline is already the keyline. A 0.3rem gap of paper, then a 0.2rem blue ring."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "The one easing (--ease) for everything that moves by itself or under the pointer: passes, plates shaking apart, highlights, the chevron and the plus."
+      },
+      {
+        "name": "pass",
+        "value": "0.8s var(--ease) both",
+        "purpose": "A plate is wiped in from its left edge (clip-path) while held 0.9rem left and 0.5rem low, then snaps into register over the last 40%. Headline sentences, the first bubble, the caption screen, a gallery screen."
+      },
+      {
+        "name": "pass-over",
+        "value": "0.8s var(--ease) both",
+        "purpose": "The second plate of a pair: wiped in from the right while held 1.1rem right and 0.7rem high, then snaps into register. The second bubble and the wrist menu."
+      },
+      {
+        "name": "pass-delays",
+        "value": "0s, 0.12s, 0.42s, 0.8s, 0.95s",
+        "purpose": "Load order: first headline sentence and first bubble, second headline sentence, second bubble, caption screen, wrist menu. Choosing a direction or a screen restarts the pass for that panel."
+      },
+      {
+        "name": "settle",
+        "value": "linear both; animation-timeline: view(); animation-range: entry 0% cover 32%",
+        "purpose": "Where view timelines are supported: the first ribbon half and the first closing bubble slide into register from 1.8rem left and 1rem low. They only move."
+      },
+      {
+        "name": "settle-over",
+        "value": "linear both; animation-timeline: view(); animation-range: entry 20% cover 42%",
+        "purpose": "The second ribbon half and the second closing bubble slide in from 2.2rem right and 1.2rem high."
+      },
+      {
+        "name": "speak",
+        "value": "3s linear both; 1.1s linear 1.9s both",
+        "purpose": "The ruler in real time, once, when 80% of it is on screen: the blue bar is drawn across in 3 seconds and the pink bar starts at 1.9 seconds."
+      },
+      {
+        "name": "turn-interval",
+        "value": "6000ms",
+        "purpose": "How often the hero prints the other direction until the visitor chooses one; it waits while the sheet is hovered or focused and while the page is hidden."
+      },
+      {
+        "name": "plate-shake",
+        "value": "0.2s var(--ease)",
+        "purpose": "Hovering a printed control moves its plates further off register; pressing the download brings them to 0 0."
+      },
+      {
+        "name": "highlight",
+        "value": "0.3s var(--ease)",
+        "purpose": "The sunflower highlighter stroke growing under a header link."
+      },
+      {
+        "name": "row-pass",
+        "value": "0.45s var(--ease)",
+        "purpose": "A pass of sunflower filling a hovered engine row or question from the left."
+      },
+      {
+        "name": "chevron",
+        "value": "0.25s var(--ease)",
+        "purpose": "The language menu's chevron turning 180 degrees."
+      },
+      {
+        "name": "plus",
+        "value": "0.3s var(--ease)",
+        "purpose": "The plus on a question turning 45 degrees when open."
+      },
+      {
+        "name": "colour",
+        "value": "0.2s",
+        "purpose": "Colour changes: a tag's label and fill, the underline of a text link."
+      },
+      {
+        "name": "pointer-follow",
+        "value": "0.16 of the remaining distance per frame",
+        "purpose": "How the sunflower spot trails the mouse; the crosshair is at the exact position."
+      },
+      {
+        "name": "pointer-scale",
+        "value": "0.35s var(--ease)",
+        "purpose": "The spot shrinking to 46% over a link, button or summary; both parts fade over 0.25s when the mouse leaves the window."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "max-64rem",
+        "value": "64rem"
+      },
+      {
+        "name": "max-46rem",
+        "value": "46rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Download Button",
+      "kind": "button",
+      "refersTo": "button-download",
+      "description": "The one promoted action, used under the pitch and in the close. The black keyline is the outline and stays put; the sunflower fill and a second keyline in pink are printed off it. Hover shakes the plates apart, pressing brings them into register.",
+      "html": "<div style=\"padding:24px;background:var(--paper,#f4efe3) var(--tooth,none);color:var(--ink,#1b1a1f);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif;line-height:1.68\"><a class=\"ds-plate-button\" href=\"#\"><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" aria-hidden=\"true\"><path d=\"M12 4v11m-5-5 5 5 5-5M5 20h14\"/></svg><span>Windows용 다운로드</span></a></div>",
+      "css": ".ds-plate-button { position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 0.8rem; padding: 1.05rem 1.7rem; border-radius: 0.9rem; outline: var(--line, 0.14rem) solid var(--ink, #1b1a1f); outline-offset: calc(-1 * var(--line, 0.14rem)); color: var(--ink, #1b1a1f); font-size: 1.3rem; font-weight: 700; line-height: 1.3; text-decoration: none; } .ds-plate-button::before, .ds-plate-button::after { content: \"\"; position: absolute; inset: 0; z-index: -1; border-radius: inherit; transition: translate 0.2s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)); } .ds-plate-button::before { background: var(--sun, #ffd21f) var(--wear, none); translate: 0.17rem 0.15rem; } .ds-plate-button::after { z-index: -2; border: var(--line, 0.14rem) solid var(--pink, #ff4f9a); translate: 0.44rem 0.42rem; } .ds-plate-button svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; flex: none; stroke-width: 2.4; } .ds-plate-button:hover::before { translate: 0.3rem 0.26rem; } .ds-plate-button:hover::after { translate: 0.62rem 0.6rem; } .ds-plate-button:active::before, .ds-plate-button:active::after { translate: 0 0; } .ds-plate-button:focus-visible { box-shadow: 0 0 0 0.3rem var(--paper, #f4efe3), 0 0 0 0.5rem var(--blue, #3566e8); }"
+    },
+    {
+      "name": "Tags",
+      "kind": "chip",
+      "refersTo": "tab",
+      "description": "Tabs that flip the direction of the sample exchange and choose the gallery screen. Keyline as outline, no fill at rest; the fill is printed off the keyline, sunflower on hover and blue when selected. Route chips are built the same way and are not interactive.",
+      "html": "<div style=\"padding:24px;background:var(--paper,#f4efe3) var(--tooth,none);color:var(--ink,#1b1a1f);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif;line-height:1.68\"><div class=\"ds-tabs\" role=\"tablist\"><button type=\"button\" class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">상대가 말할 때</button><button type=\"button\" class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">내가 말할 때</button></div></div>",
+      "css": ".ds-tabs { position: relative; z-index: 0; display: flex; flex-wrap: wrap; gap: 0.8rem; } .ds-tab { position: relative; padding: 0.5rem 1.05rem; border: 0; border-radius: 0.55rem; background: none; outline: var(--line, 0.14rem) solid var(--ink, #1b1a1f); outline-offset: calc(-1 * var(--line, 0.14rem)); color: var(--ink, #1b1a1f); font: inherit; font-size: 0.92rem; font-weight: 700; line-height: 1.4; cursor: pointer; transition: color 0.2s; } .ds-tab::before { content: \"\"; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background-color: var(--fill, transparent); background-image: var(--wear, none); translate: 0.14rem 0.12rem; transition: translate 0.2s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)), background-color 0.2s; } .ds-tab:hover { --fill: var(--sun, #ffd21f); } .ds-tab:hover::before { translate: 0.25rem 0.21rem; } .ds-tab[aria-selected=\"true\"] { --fill: var(--blue, #3566e8); color: #fff; } .ds-tab:focus-visible { box-shadow: 0 0 0 0.3rem var(--paper, #f4efe3), 0 0 0 0.5rem var(--blue, #3566e8); }"
+    },
+    {
+      "name": "Text Link",
+      "kind": "custom",
+      "refersTo": "text-link",
+      "description": "A black 700 link with a 14px arrow and a pink underline that turns blue on hover. Footer links use the same underline without the arrow.",
+      "html": "<div style=\"padding:24px;background:var(--paper,#f4efe3) var(--tooth,none);color:var(--ink,#1b1a1f);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif;line-height:1.68\"><a class=\"ds-text-link\" href=\"#\">설정 가이드 읽기<svg viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" aria-hidden=\"true\"><path d=\"M5 11 11 5M6 5h5v5\"/></svg></a></div>",
+      "css": ".ds-text-link { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--ink, #1b1a1f); font-weight: 700; text-decoration: underline; text-decoration-color: var(--pink, #ff4f9a); text-decoration-thickness: 0.16em; text-underline-offset: 0.28em; transition: text-decoration-color 0.2s; } .ds-text-link svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; flex: none; stroke-width: 1.6; } .ds-text-link:hover { text-decoration-color: var(--blue, #3566e8); } .ds-text-link:focus-visible { outline: 0.2rem solid var(--blue, #3566e8); outline-offset: 0.3rem; }"
+    },
+    {
+      "name": "Language Menu",
+      "kind": "nav",
+      "refersTo": "language-select",
+      "description": "A details element. The summary is a pill with a black keyline on paper; the list is a paper surface with a keyline, in which the hovered language is sunflower and the current one is black with paper type.",
+      "html": "<div style=\"padding:24px;background:var(--paper,#f4efe3) var(--tooth,none);color:var(--ink,#1b1a1f);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif;line-height:1.68;display:flex;justify-content:flex-end;align-items:flex-start;min-height:17rem\"><details class=\"ds-lang\" open><summary><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18M12 3a18 18 0 0 0 0 18 18 18 0 0 0 0-18Z\"/></svg>한국어<svg class=\"ds-lang-chevron\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" aria-hidden=\"true\"><path d=\"m4 6 4 4 4-4\"/></svg></summary><div class=\"ds-lang-links\"><a href=\"#\">English</a><a href=\"#\" aria-current=\"page\">한국어</a><a href=\"#\">日本語</a><a href=\"#\">简体中文</a><a href=\"#\">繁體中文</a></div></details></div>",
+      "css": ".ds-lang { position: relative; font-size: 0.95rem; font-weight: 700; } .ds-lang summary { display: flex; align-items: center; gap: 0.45rem; padding: 0.42rem 0.9rem; border: var(--line, 0.14rem) solid var(--ink, #1b1a1f); border-radius: 99rem; background: var(--paper, #f4efe3); white-space: nowrap; cursor: pointer; list-style: none; } .ds-lang summary::-webkit-details-marker { display: none; } .ds-lang svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; flex: none; stroke-width: 1.6; } .ds-lang-chevron { transition: rotate 0.25s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)); } .ds-lang[open] .ds-lang-chevron { rotate: 180deg; } .ds-lang-links { position: absolute; right: 0; top: calc(100% + 0.6rem); z-index: 10; min-width: 11rem; padding: 0.4rem; background: var(--paper, #f4efe3); border: var(--line, 0.14rem) solid var(--ink, #1b1a1f); border-radius: 0.8rem; } .ds-lang-links a { display: block; padding: 0.5rem 0.8rem; border-radius: 0.5rem; color: inherit; text-decoration: none; white-space: nowrap; } .ds-lang-links a:hover { background: var(--sun, #ffd21f); } .ds-lang-links a[aria-current] { background: var(--ink, #1b1a1f); color: var(--paper, #f4efe3); } .ds-lang summary:focus-visible, .ds-lang-links a:focus-visible { outline: 0.2rem solid var(--blue, #3566e8); outline-offset: 0.3rem; }"
+    },
+    {
+      "name": "Speech Bubbles",
+      "kind": "custom",
+      "refersTo": "bubble-pink",
+      "description": "One turn of the sample exchange: a sentence in one ink and its translation printed over it in the other. Pink is always the upper bubble and blue the lower; the overlap multiplies into violet.",
+      "html": "<div style=\"padding:24px;background:var(--paper,#f4efe3) var(--tooth,none);color:var(--ink,#1b1a1f);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif;line-height:1.68;max-width:48rem\"><div class=\"ds-turn\"><div class=\"ds-bubble ds-bubble-pink\"><p class=\"ds-who\">상대가 말합니다<span lang=\"ja\">日本語</span></p><p class=\"ds-line\" lang=\"ja\">はじめまして！​どこから​来たんですか？</p></div><div class=\"ds-bubble ds-bubble-blue\"><p class=\"ds-who\">내 눈앞에 자막으로 뜹니다<span>한국어</span></p><p class=\"ds-line\">처음 봬요! 어디서 왔어요?</p></div></div></div>",
+      "css": ".ds-turn { position: relative; display: grid; container-type: inline-size; padding-bottom: 3rem; } .ds-bubble { position: relative; mix-blend-mode: multiply; border-radius: clamp(1.4rem, 5.8cqw, 3.2rem); padding: 4cqw 5.4cqw; background-image: var(--wear, none); } .ds-bubble::after { content: \"\"; position: absolute; top: calc(100% - 1px); width: clamp(2.2rem, 8cqw, 4.4rem); height: clamp(1.8rem, 6.4cqw, 3.6rem); background: inherit; } .ds-bubble-pink { grid-row: 1; width: 74%; background-color: var(--pink, #ff4f9a); color: var(--ink, #1b1a1f); rotate: -3deg; padding-bottom: 13cqw; } .ds-bubble-pink::after { left: 10%; clip-path: polygon(0 0, 100% 0, 12% 100%); } .ds-bubble-blue { grid-row: 2; justify-self: end; width: 71%; margin-top: -8.6cqw; background-color: var(--blue, #3566e8); color: #fff; rotate: 2.2deg; padding-top: 9.6cqw; padding-bottom: 4cqw; } .ds-bubble-blue::after { right: 42%; clip-path: polygon(0 0, 100% 0, 88% 100%); } .ds-who { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.7rem; font-size: clamp(0.8rem, 1.75cqw, 0.98rem); font-weight: 700; line-height: 1.4; } .ds-who span { font-weight: 400; border: 0.1rem solid currentColor; border-radius: 99rem; padding: 0.05rem 0.7rem; } .ds-line { margin: 0.55em 0 0; font-size: clamp(1.3rem, 5.3cqw, 3.1rem); font-weight: 900; line-height: 1.22; letter-spacing: -0.03em; text-wrap: balance; line-break: strict; word-break: keep-all; overflow-wrap: anywhere; }"
+    },
+    {
+      "name": "Screen Plate",
+      "kind": "card",
+      "refersTo": "screen-plate",
+      "description": "A real app screen tipped in over the print: black keyline, a flat of ink behind it that missed register, and a black label saying what it is. The image is shown here as its loading ground (Screen Grey).",
+      "html": "<div style=\"padding:24px;background:var(--paper,#f4efe3) var(--tooth,none);color:var(--ink,#1b1a1f);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif;line-height:1.68\"><figure class=\"ds-plate\"><figcaption>헤드셋 안에 뜨는 자막 · 실제 화면</figcaption><div class=\"ds-plate-screen\"></div></figure></div>",
+      "css": ".ds-plate { display: grid; gap: 0.5rem; max-width: 30rem; margin: 0.5rem 0.75rem 1rem; rotate: -1.6deg; } .ds-plate::before { content: \"\"; grid-area: 2 / 1; border-radius: 0.6rem; background: var(--pink, #ff4f9a) var(--wear, none); mix-blend-mode: multiply; translate: -0.34rem 0.34rem; } .ds-plate figcaption { justify-self: start; padding: 0.2rem 0.65rem; border-radius: 0.35rem; background: var(--ink, #1b1a1f); color: var(--paper, #f4efe3); font-size: 0.78rem; font-weight: 700; line-height: 1.5; } .ds-plate-screen { grid-area: 2 / 1; position: relative; aspect-ratio: 4 / 1; border: var(--line, 0.14rem) solid var(--ink, #1b1a1f); border-radius: 0.6rem; background: var(--screen, #33343a); }"
+    },
+    {
+      "name": "Ribbon",
+      "kind": "custom",
+      "refersTo": "ribbon-blue",
+      "description": "A voice goes in as one ink and comes out as the other. The halves overlap by 3.2rem and multiply into violet, under a white arrow. The incoming ribbon is this one mirrored, pink on the right running into blue.",
+      "html": "<div style=\"padding:24px;background:var(--paper,#f4efe3) var(--tooth,none);color:var(--ink,#1b1a1f);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif;line-height:1.68\"><p class=\"ds-ribbon\"><span class=\"ds-ribbon-from\">내 목소리</span><svg viewBox=\"0 0 48 24\" width=\"48\" height=\"24\" aria-hidden=\"true\"><path d=\"M2 12h42m-9-9 9 9-9 9\"/></svg><span class=\"ds-ribbon-to\">번역된 목소리와 챗박스 글자</span></p></div>",
+      "css": ".ds-ribbon { position: relative; isolation: isolate; display: flex; margin: 0; font-size: clamp(1rem, 0.7rem + 1.3vw, 1.6rem); font-weight: 700; line-height: 1.35; } .ds-ribbon span { flex: 1; display: flex; align-items: center; min-height: 3.6em; padding: 0.9em 4.2rem 0.9em 1.6rem; mix-blend-mode: multiply; background-image: var(--wear, none); } .ds-ribbon .ds-ribbon-from { background-color: var(--blue, #3566e8); color: #fff; margin-right: -1.6rem; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 1.2rem 50%); padding-left: 2.4rem; } .ds-ribbon .ds-ribbon-to { background-color: var(--pink, #ff4f9a); color: var(--ink, #1b1a1f); margin-left: -1.6rem; padding-left: 4.6rem; clip-path: polygon(0 0, calc(100% - 1.8rem) 0, 100% 50%, calc(100% - 1.8rem) 100%, 0 100%); } .ds-ribbon svg { position: absolute; left: 50%; top: 50%; z-index: 2; translate: -50% -50%; width: 2.4rem; height: auto; color: #fff; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; flex: none; stroke-width: 2.4; }"
+    },
+    {
+      "name": "Ruler",
+      "kind": "custom",
+      "description": "The one measured number, on its sunflower band: three seconds long, blue while the visitor speaks, pink from 1.9 seconds when the translation arrives. On the page it plays once in real time when it comes on screen; here it plays when rendered.",
+      "html": "<div style=\"padding:24px;background:var(--sun,#ffd21f) var(--wear,none);color:var(--ink,#1b1a1f);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif;line-height:1.68\"><div class=\"ds-ruler\" aria-hidden=\"true\"><i class=\"ds-ruler-spoken\"></i><i class=\"ds-ruler-arrived\"></i><span class=\"ds-ruler-start\">말하기 시작</span><span class=\"ds-ruler-first\">번역된 첫 마디</span><span class=\"ds-ruler-second\" style=\"--at:0%\">0</span><span class=\"ds-ruler-second\" style=\"--at:33.33%\">1</span><span class=\"ds-ruler-second\" style=\"--at:66.67%\">2</span><span class=\"ds-ruler-second\" style=\"--at:100%\">3초</span></div></div>",
+      "css": ".ds-ruler { position: relative; isolation: isolate; height: 7.4rem; margin-block: 2.2rem 2.6rem; border-bottom: var(--line, 0.14rem) solid var(--ink, #1b1a1f); background: linear-gradient(90deg, var(--ink, #1b1a1f) var(--line, 0.14rem), transparent var(--line, 0.14rem)) left bottom / calc((100% - var(--line, 0.14rem)) / 6) 0.8rem repeat-x; font-size: 0.82rem; font-weight: 700; } .ds-ruler i { position: absolute; height: 2.3rem; mix-blend-mode: multiply; background-image: var(--wear, none); } .ds-ruler-spoken { left: 0; right: 0; top: 0.6rem; background-color: var(--blue, #3566e8); animation: ds-speak 3s linear both; } .ds-ruler-arrived { left: 63.3%; right: 0; top: 1.8rem; background-color: var(--pink, #ff4f9a); animation: ds-speak 1.1s linear 1.9s both; } .ds-ruler span { position: absolute; top: 4.5rem; max-width: 36%; line-height: 1.35; } .ds-ruler .ds-ruler-start { max-width: 60%; } .ds-ruler .ds-ruler-first { left: 63.3%; padding-left: 0.6rem; border-left: var(--line, 0.14rem) solid var(--ink, #1b1a1f); } .ds-ruler .ds-ruler-first::before { content: \"\"; position: absolute; left: calc(-1 * var(--line, 0.14rem)); bottom: 100%; height: 3.9rem; border-left: var(--line, 0.14rem) dashed var(--ink, #1b1a1f); } .ds-ruler .ds-ruler-second { top: calc(100% + 0.45rem); left: var(--at); translate: -50% 0; max-width: none; font-variant-numeric: tabular-nums; white-space: nowrap; } .ds-ruler .ds-ruler-second:last-of-type { translate: -100% 0; } @keyframes ds-speak { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } } @media (prefers-reduced-motion: reduce) { .ds-ruler i { animation: none; } }"
+    },
+    {
+      "name": "Engine Rows",
+      "kind": "custom",
+      "refersTo": "engine-row",
+      "description": "Full-width link rows between black keylines, each with a spot of ink. On hover a pass of sunflower fills the row from the left. Questions use the same rule and the same pass.",
+      "html": "<div style=\"padding:24px;background:var(--paper,#f4efe3) var(--tooth,none);color:var(--ink,#1b1a1f);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif;line-height:1.68\"><div class=\"ds-engines\"><a href=\"#\"><strong>Soniox</strong><em>화자를 구분해서 자막을 보여 줍니다</em><span>키 발급<svg viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" aria-hidden=\"true\"><path d=\"M5 11 11 5M6 5h5v5\"/></svg></span></a><a href=\"#\"><strong>Gemini 4 Live Translate</strong><em>무료 등급으로 시작할 수 있습니다</em><span>키 발급<svg viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" aria-hidden=\"true\"><path d=\"M5 11 11 5M6 5h5v5\"/></svg></span></a></div></div>",
+      "css": ".ds-engines a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.15rem 1.1rem; padding: 1.05rem 0.6rem; color: var(--ink, #1b1a1f); text-decoration: none; background: linear-gradient(var(--sun, #ffd21f), var(--sun, #ffd21f)) no-repeat 0 0 / 0 100%; transition: background-size 0.45s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)); } .ds-engines a:hover { background-size: 100% 100%; } .ds-engines a + a { border-top: var(--line, 0.14rem) solid var(--ink, #1b1a1f); } .ds-engines a::before { content: \"\"; grid-row: 1 / span 2; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--spot, var(--pink, #ff4f9a)) var(--wear, none); } .ds-engines a:nth-child(2) { --spot: var(--blue, #3566e8); } .ds-engines strong { font-size: clamp(1.15rem, 0.9rem + 1vw, 1.6rem); line-height: 1.3; letter-spacing: -0.02em; } .ds-engines em { grid-column: 2; font-style: normal; font-size: 0.95rem; color: var(--soft, #4b4658); } .ds-engines span { grid-column: 3; grid-row: 1 / span 2; display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.92rem; font-weight: 700; white-space: nowrap; } .ds-engines svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; flex: none; stroke-width: 1.6; } .ds-engines a:focus-visible { outline: 0.2rem solid var(--blue, #3566e8); outline-offset: 0.3rem; }"
+    },
+    {
+      "name": "Halftone",
+      "kind": "custom",
+      "description": "A soft gradient crossed with a dot screen; an SVG filter hardens it and prints only the dots, in one ink, multiplied onto the page. Shown: the sun. The page defines #tone-sun, #tone-pink and #tone-ink at the top of the template; the filter is repeated here so the sample is self-contained.",
+      "html": "<div style=\"padding:24px;background:var(--paper,#f4efe3) var(--tooth,none);color:var(--ink,#1b1a1f);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif;line-height:1.68\"><svg width=\"0\" height=\"0\" aria-hidden=\"true\" focusable=\"false\" style=\"position:absolute\"><filter id=\"ds-tone-sun\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" color-interpolation-filters=\"sRGB\"><feColorMatrix values=\"0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -60 0 0 0 30.5\" result=\"dots\"/><feFlood flood-color=\"#ffd21f\"/><feComposite in2=\"dots\" operator=\"in\"/><feComposite in2=\"SourceAlpha\" operator=\"in\"/></filter></svg><div class=\"ds-tone\" aria-hidden=\"true\"><i></i></div></div>",
+      "css": ".ds-tone { position: relative; width: 16rem; aspect-ratio: 1; mix-blend-mode: multiply; pointer-events: none; } .ds-tone i { position: absolute; inset: 0; overflow: hidden; background: #fff; filter: url(#ds-tone-sun); } .ds-tone i::before { content: \"\"; position: absolute; inset: 0; background: radial-gradient(circle closest-side, #000 38%, #fff 96%); } .ds-tone i::after { content: \"\"; position: absolute; inset: -40%; background: radial-gradient(closest-side, #000, #fff) 0 0 / 0.72rem 0.72rem; mix-blend-mode: overlay; rotate: 28deg; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Two Inks on One Sheet",
+    "overview": "The page is a risograph print. The ground is warm paper with a visible tooth, and four inks are printed on it. Each language is one spot ink: pink for the other person, blue for the visitor. A sentence is printed in one ink and its translation is printed over it in the other, and where the two plates overlap the inks mix into a violet that nobody picked. Sunflower is the ink of the action, which is the download and the highlights. Black is type and keylines.\n\nWhat a print shop leaves behind is kept and put to work. A fill sits a hair off its keyline. Tone is carried by halftone dots, never by a blend. Ink is worn, so paper shows through every fill. Registration marks stand in the top corners of the sheet, and the footer ends with the colour bar of the four inks. Real app screens are tipped in over the print like photographs, each on a flat of ink that missed register.\n\nThe first screen shows the product at work. The pitch is on the left: the headline in black then blue, one sentence, and the download with what it needs. The printed sheet is on the right: two tags that flip the direction of a sample exchange, a pink speech bubble overprinted by a blue one under a halftone sun, and two real app screens.\n\nMotion is the press running. A plate is laid in one pass from its side, a hair out of register, and then snaps into place. Further down, plates slide into register as they scroll into view. Hovering a control shakes its plates apart and pressing brings them into register. All of it sits behind one class on the root element, set only when motion is allowed. The page is complete with JavaScript off, and under reduced motion every layer stands still and in register.\n\nThere is one theme: light, on paper (`color-scheme: light`).",
+    "keyCharacteristics": [
+      "Warm paper with a tooth, printed in three spot inks and black.",
+      "Ink has a meaning: pink is the other person's language, blue is the visitor's, sunflower is the action, black is type and keylines.",
+      "Ink fills multiply, so an overlap makes its own colour.",
+      "Halftone dots carry tone. No soft blend is ever visible.",
+      "Printed controls: the black keyline stays put and the fill sits off register.",
+      "No shadows. Depth is the order in which the plates were laid.",
+      "One sans family in three weights: Black for headings and the conversation, Bold for labels, Regular for reading. The headline is sized to its column, per language.",
+      "Real app screens, tipped in at a slight angle on a flat of ink.",
+      "With a mouse, the pointer is a sunflower ink spot that overprints what it crosses.",
+      "Five languages from one template. Korean is written first, in a polite register."
+    ],
+    "rules": [
+      {
+        "name": "The Ink Meaning Rule",
+        "body": "Wherever speech is shown, pink is the other person's language and blue is the visitor's: in speech bubbles, ribbons, the ruler and the audio route. Sunflower is for the action and for what the pointer is on. Black is type and keylines. Where an ornament means nothing, the inks are used in colour-bar order: pink, blue, sunflower, black.",
+        "section": "colors"
+      },
+      {
+        "name": "The Overprint Rule",
+        "body": "Ink fills are laid with `mix-blend-mode: multiply` over the worn-ink texture, and overlaps are left to mix. The mixed colours are never authored as fills. A group that sits on a flood of ink, or needs its inks at full strength, is isolated so its plates mix only with each other.",
+        "section": "colors"
+      },
+      {
+        "name": "The Type on Ink Rule",
+        "body": "Black type goes on paper, pink and sunflower. White type goes on blue and nowhere else. Type on black is paper-coloured. Measured on the flat tokens: black on paper 15.07:1 (and paper on black the same), soft ink on paper 7.90:1, black on sunflower 11.93:1, black on pink 5.63:1, white on blue 4.98:1. Blue on paper is 4.34:1, so blue type is used at headline size only. Pink on paper is 2.68:1, so pink is never type.",
+        "section": "colors"
+      },
+      {
+        "name": "The Fit Rule",
+        "body": "The headline's size is the width of its column divided by `--fit`, the number of ems its longest line needs in that language. On wide screens a sentence may break once, at a word or phrase boundary: Korean 4.6, English 4.85, Chinese 5.3, Japanese 8.05 (in a wider column, 33rem against 27rem). At 46rem and below each sentence takes one line: Korean 7.8, English 7.5, Chinese 7.3, Japanese 12.2. Copy is polite in every language, so sentences are long; when a headline changes, measure `--fit` again for that language.",
+        "section": "typography"
+      },
+      {
+        "name": "The Phrase Boundary Rule",
+        "body": "Korean is the source copy and breaks between words (`word-break: keep-all`). Japanese and Chinese headings, bubble lines and ribbon text carry U+200B at phrase boundaries in `content.json` and are set `word-break: keep-all` with `overflow-wrap: anywhere`, so they break at those boundaries unless a phrase cannot fit. New display copy in those languages needs its boundaries marked.",
+        "section": "typography"
+      },
+      {
+        "name": "The Register Rule",
+        "body": "Layers are separated by printing them out of register or over one another, never by shadow or blur. `box-shadow` is the focus ring on printed controls and nothing else.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Keyline Stays Rule",
+        "body": "On a printed control the black keyline is the element's own outline and does not move on hover, press or focus. Only the plates behind it move, and the label stays with the keyline. Because the outline is taken, focus is a ring drawn with `box-shadow` outside the keyline.",
+        "section": "components"
+      },
+      {
+        "name": "The Same Place Rule",
+        "body": "Both directions of the sample exchange occupy the same cell of the sheet, and a bubble's place belongs to its ink. Flipping the direction changes which plate is printed first and what the labels say; nothing below it moves.",
+        "section": "components"
+      },
+      {
+        "name": "The Press Rule",
+        "body": "Nothing depends on scripting or motion to be read. Load passes are stylesheet animations that finish by themselves, scroll-tied motion only moves plates, and the ruler shows its finished state until it plays. Content is hidden only behind the visitor's own controls: a tab panel that has not been chosen, or a closed disclosure. With JavaScript off every tab panel is shown.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do give each side of a conversation its ink wherever speech is shown: pink for the other person, blue for the visitor (The Ink Meaning Rule).",
+      "Do lay ink fills with `mix-blend-mode: multiply` over the worn-ink texture (`--wear`), and let overlaps make the mixed colours.",
+      "Do put black type on paper, pink and sunflower, white type on blue, and paper-coloured type on black.",
+      "Do build a new control as a printed control: the keyline is the outline (`--line`, 0.14rem) and stays put; the fill is a pseudo-element printed 0.14rem right and 0.12rem down, sunflower on hover and blue when selected.",
+      "Do carry tone with a halftone through one of the three filters (`#tone-sun`, `#tone-pink`, `#tone-ink`), one ink per halftone.",
+      "Do change an ink everywhere its value is written: the stylesheet token, the filter's flood colour in the template, and the constants in `scripts/build_site.py` (see Where the ink values repeat).",
+      "Do scope every animation under `press` and make the resting state the finished print, visible and in register.",
+      "Do use `--ease` (`cubic-bezier(0.16, 1, 0.3, 1)`) for passes and hover movement, and linear timing for real-time and scroll-tied motion.",
+      "Do write Korean first, in a polite register, and translate from it; mark phrase boundaries with U+200B in Japanese and Chinese display lines, rerun `scripts/make_site_fonts.py`, and measure `--fit` again when a headline changes.",
+      "Do put a fine-print note (0.82rem) beside sample data and measured numbers.",
+      "Do show the app with its own screens, tipped in on a flat of ink with a black keyline."
+    ],
+    "donts": [
+      "Don't set type in pink, or in blue below headline size (The Type on Ink Rule).",
+      "Don't author the mixed colours; violet and red-orange exist only where two inks overlap.",
+      "Don't add a fifth ink; the colour bar in the footer lists the four that print this page.",
+      "Don't show a soft blend. A gradient is either a hard-edged fill or the input of a halftone filter.",
+      "Don't add shadows; `box-shadow` is the focus ring on printed controls and nothing else.",
+      "Don't move a control's black keyline or its label on hover, press or focus; the plates behind them move.",
+      "Don't make content wait, hidden, for a scroll position or a script; content is hidden only behind the visitor's own controls (tabs and disclosures).",
+      "Don't show the ink pointer for touch, coarse pointers or reduced motion, and don't hide the system cursor unless the ink pointer is present.",
+      "Don't use stock or AI-generated imagery; the images are the app's own screens, the brand marks and what the build draws from them."
+    ]
+  }
+}

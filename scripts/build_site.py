@@ -11,11 +11,13 @@ import hashlib
 import json
 import re
 import shutil
+import struct
+import zlib
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "site"
@@ -24,23 +26,58 @@ LANGUAGES = {"en": "English", "ko": "한국어", "ja": "日本語", "zh": "简�
 SCREENSHOT_LOCALES = ("en", "ko", "ja", "zh")
 
 
+PAPER, INK, PINK, BLUE, SUN = "#F4EFE3", "#1B1A1F", "#FF4F9A", "#3566E8", "#FFD21F"
+APP_RENDER = "Origin: native VRCLT app capture with example text, copied from docs/images in the VRCLT repository."
+DRAWN_HERE = "Origin: drawn by scripts/build_site.py from the brand assets in docs/brand of the VRCLT repository."
+
+
+def stamp(path: Path, origin: str) -> None:
+    """Record where a published image came from, as a PNG text chunk before IEND."""
+    data = path.read_bytes()
+    body = b"impeccable:prompt\x00" + origin.encode("latin-1")
+    chunk = struct.pack(">I", len(body)) + b"tEXt" + body + struct.pack(">I", zlib.crc32(b"tEXt" + body))
+    end = data.rindex(b"IEND") - 4
+    path.write_bytes(data[:end] + chunk + data[end:])
+
+
+def overprint(canvas: Image.Image, colour: str, shape: str, box: tuple, radius: int = 0) -> Image.Image:
+    """Lay one spot ink over the sheet; inks multiply where they overlap."""
+    plate = Image.new("RGB", canvas.size, "#FFFFFF")
+    draw = ImageDraw.Draw(plate)
+    if shape == "circle":
+        draw.ellipse(box, fill=colour)
+    else:
+        draw.rounded_rectangle(box, radius=radius, fill=colour)
+    return ImageChops.multiply(canvas, plate)
+
+
 def social_image(assets: Path) -> None:
-    canvas = Image.new("RGB", (1200, 630), "#192C3D")
-    logo = Image.open(ROOT / "docs" / "brand" / "logo-dark.png").convert("RGBA")
-    logo.thumbnail((748, 220), Image.Resampling.LANCZOS)
-    canvas.paste(logo, (80, 100), logo)
+    bold = ImageFont.truetype(str(ROOT / "assets" / "fonts" / "PretendardJP-Bold.otf"), 76)
+    small = ImageFont.truetype(str(ROOT / "assets" / "fonts" / "PretendardJP-Regular.otf"), 27)
+    said = ImageFont.truetype(str(ROOT / "assets" / "fonts" / "PretendardJP-Bold.otf"), 44)
+    canvas = Image.new("RGB", (1200, 630), PAPER)
+    canvas = overprint(canvas, SUN, "circle", (860, -150, 1290, 280))
+    canvas = overprint(canvas, PINK, "rounded", (620, 96, 1080, 330), 46)
+    canvas = overprint(canvas, BLUE, "rounded", (760, 268, 1150, 500), 46)
     draw = ImageDraw.Draw(canvas)
-    font = ROOT / "assets" / "fonts" / "PretendardJP-Regular.otf"
-    draw.text((92, 370), "Real-time voice translation and subtitles",
-              font=ImageFont.truetype(str(font), 45), fill="#F5F3ED")
-    draw.text((94, 465), "VRChat  /  Discord  /  Windows",
-              font=ImageFont.truetype(str(font), 23), fill="#8CC8F2")
+    logo = Image.open(ROOT / "docs" / "brand" / "logo-light.png").convert("RGBA")
+    logo.thumbnail((272, 80), Image.Resampling.LANCZOS)
+    canvas.paste(logo, (72, 64), logo)
+    draw.text((72, 222), "Just talk.", font=bold, fill=INK)
+    draw.text((72, 312), "We’ll translate.", font=bold, fill=BLUE)
+    draw.text((74, 446), "Live voice translation and captions", font=small, fill=INK)
+    draw.text((74, 484), "for VRChat and Discord", font=small, fill=INK)
+    draw.text((662, 150), "はじめまして！", font=said, fill=INK)
+    draw.text((800, 388), "Nice to meet you!", font=ImageFont.truetype(
+        str(ROOT / "assets" / "fonts" / "PretendardJP-Bold.otf"), 36), fill="#FFFFFF")
     canvas.save(assets / "social.png", optimize=True)
+    stamp(assets / "social.png", DRAWN_HERE)
     icon = Image.open(ROOT / "docs" / "brand" / "icon-1024.png").convert("RGBA")
-    touch = Image.new("RGB", (180, 180), "#192C3D")
+    touch = Image.new("RGB", (180, 180), PAPER)
     icon = icon.resize((180, 180), Image.Resampling.LANCZOS)
     touch.paste(icon, (0, 0), icon)
     touch.save(assets / "apple-touch-icon.png", optimize=True)
+    stamp(assets / "apple-touch-icon.png", DRAWN_HERE)
 
 
 class LinkCollector(HTMLParser):
@@ -94,6 +131,8 @@ def main() -> None:
     )).hexdigest()[:12]
     assets = OUTPUT / "assets"
     assets.mkdir(parents=True, exist_ok=True)
+    for leftover in assets.iterdir():  # everything in here is written again below
+        leftover.unlink()
     for name in ("styles.css", "app.js", "locale.js"):
         shutil.copyfile(SOURCE / name, OUTPUT / name)
     shutil.copyfile(ROOT / "LICENSE", OUTPUT / "LICENSE")
@@ -112,11 +151,12 @@ def main() -> None:
         shutil.copyfile(ROOT / "docs" / "brand" / name, assets / name)
     for name in ("icon.svg", "icon.ico"):
         shutil.copyfile(ROOT / "assets" / name, assets / name)
-    for name in ("vrclt-sans-regular.woff2", "vrclt-sans-bold.woff2", "LICENSE-NotoSansCJK.txt"):
+    for name in ("vrclt-sans-regular.woff2", "vrclt-sans-bold.woff2", "vrclt-sans-black.woff2",
+                 "LICENSE-NotoSansCJK.txt"):
         shutil.copyfile(SOURCE / "assets" / name, assets / name)
     css = (SOURCE / "styles.css").read_text(encoding="utf-8")
     font_versions = {}
-    for weight in ("regular", "bold"):
+    for weight in ("regular", "bold", "black"):
         name = f"vrclt-sans-{weight}.woff2"
         font_versions[weight] = hashlib.sha256((assets / name).read_bytes()).hexdigest()[:12]
         css = css.replace(name, f"{name}?v={font_versions[weight]}")
@@ -125,6 +165,7 @@ def main() -> None:
         for kind in ("native-console", "native-subtitles", "native-wrist", "native-steamvr-dashboard"):
             name = f"{kind}-{locale}.png"
             shutil.copyfile(ROOT / "docs" / "images" / name, assets / name)
+            stamp(assets / name, APP_RENDER)
     social_image(assets)
 
     urls = []
@@ -133,11 +174,13 @@ def main() -> None:
         base = "../" if route else "./"
         urls.append(site_url + route)
         values = {key: html.escape(value, quote=True) for key, value in content[locale].items()}
+        # In the pitch, [[double brackets]] mark the two phrases that get the highlighter.
+        values["heroSub"] = re.sub(r"\[\[(.+?)\]\]", r"<b>\1</b>", values["heroSub"])
         image_locale = "zh" if locale == "zh-hant" else locale
         values.update(base=base, home="./", imageLocale=image_locale,
                       siteVersion=site_version,
                       autoLanguage="" if route else " data-auto-language",
-                      fontVersion=font_versions["bold"],
+                      fontVersion=font_versions["bold"], displayFontVersion=font_versions["black"],
                       cssVersion=hashlib.sha256((OUTPUT / "styles.css").read_bytes()).hexdigest()[:12],
                       jsVersion=hashlib.sha256((OUTPUT / "app.js").read_bytes()).hexdigest()[:12],
                       localeVersion=hashlib.sha256((OUTPUT / "locale.js").read_bytes()).hexdigest()[:12],
