@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="google" content="notranslate">
-  <meta name="theme-color" content="#170b36">
+  <meta name="theme-color" content="#f4efe3">
   <title>{{title}}</title>
   <meta name="description" content="{{description}}">
   <link rel="canonical" href="{{canonical}}">
@@ -26,19 +26,25 @@
   <link rel="icon" href="{{base}}assets/icon.ico" sizes="any">
   <link rel="apple-touch-icon" href="{{base}}assets/apple-touch-icon.png">
   <script src="{{base}}locale.js?v={{localeVersion}}"></script>
-  <script>(function(c){c.add("js");if(!matchMedia("(prefers-reduced-motion: reduce)").matches)c.add("sing")})(document.documentElement.classList)</script>
+  <script>(function(c){c.add("js");if(!matchMedia("(prefers-reduced-motion: reduce)").matches)c.add("press")})(document.documentElement.classList)</script>
   <link rel="preload" href="{{base}}assets/vrclt-sans-bold.woff2?v={{fontVersion}}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{base}}styles.css?v={{cssVersion}}">
   <script src="{{base}}app.js?v={{jsVersion}}" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">{{skip}}</a>
-  <div class="ground" aria-hidden="true"><i></i><i></i><i></i></div>
+  <i class="mark left" aria-hidden="true"></i><i class="mark right" aria-hidden="true"></i>
+  <svg class="inks" width="0" height="0" aria-hidden="true" focusable="false">
+    <filter id="tone-sun" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -60 0 0 0 30.5" result="dots"/><feFlood flood-color="#ffd21f"/><feComposite in2="dots" operator="in"/><feComposite in2="SourceAlpha" operator="in"/></filter>
+    <filter id="tone-pink" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -60 0 0 0 30.5" result="dots"/><feFlood flood-color="#ff4f9a"/><feComposite in2="dots" operator="in"/><feComposite in2="SourceAlpha" operator="in"/></filter>
+    <filter id="tone-ink" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -60 0 0 0 30.5" result="dots"/><feFlood flood-color="#1b1a1f"/><feComposite in2="dots" operator="in"/><feComposite in2="SourceAlpha" operator="in"/></filter>
+  </svg>
   <header class="site-header wrap">
-    <a class="brand" href="{{home}}" aria-label="VRCLT {{homeLabel}}"><img src="{{base}}assets/logo-dark.svg" width="136" height="40" alt="VRCLT"></a>
+    <a class="brand" href="{{home}}" aria-label="VRCLT {{homeLabel}}"><img src="{{base}}assets/logo-light.svg" width="136" height="40" alt="VRCLT"></a>
     <nav aria-label="{{navLabel}}">
       <a href="#inside">{{navInside}}</a>
       <a href="#start">{{navStart}}</a>
+      <a href="#engines">{{navEngines}}</a>
       <a href="https://github.com/VRCLT/VRCLT">GitHub<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></a>
     </nav>
     <details class="language-menu" translate="no">
@@ -49,96 +55,138 @@
 
   <main id="main">
     <section class="hero wrap" aria-labelledby="hero-title">
-      <h1 id="hero-title" class="lyric"><span class="sung" data-text="{{hero1}}">{{hero1}}</span> <span class="sung" data-text="{{hero2}}">{{hero2}}</span></h1>
-      <p class="echo" aria-hidden="true" lang="{{echoLang}}" data-echoes="{{heroEchoes}}"><span>{{echo1}}</span> <span>{{echo2}}</span></p>
-      <p class="hero-sub">{{heroSub}}</p>
-      <div class="hero-actions">
-        <a class="play" href="https://github.com/VRCLT/VRCLT/releases/latest"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span>{{download}}</span></a>
-        <p class="requirements">{{requirements}}</p>
+      <div class="pitch">
+        <h1 id="hero-title"><span>{{hero1}}</span> <span class="second">{{hero2}}</span><i class="tone dusk" aria-hidden="true"><i></i></i></h1>
+        <p class="hero-sub">{{heroSub}}</p>
+        <div class="hero-actions">
+          <a class="plate-button" href="https://github.com/VRCLT/VRCLT/releases/latest"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span>{{download}}</span></a>
+          <p class="requirements">{{requirements}}</p>
+        </div>
+      </div>
+      <div class="sheet">
+        <div class="tone sun" aria-hidden="true"><i></i></div>
+        <div class="tone dusk" aria-hidden="true"><i></i></div>
+        <div class="tone screen" aria-hidden="true"><i></i></div>
+        <div class="sheet-head">
+          <div class="turn-tabs" role="tablist" aria-label="{{turnLabel}}">
+            <button type="button" role="tab" id="tab-turn-them" aria-selected="true" aria-controls="turn-them" tabindex="0">{{turnThem}}</button>
+            <button type="button" role="tab" id="tab-turn-me" aria-selected="false" aria-controls="turn-me" tabindex="-1">{{turnMe}}</button>
+          </div>
+          <p class="fine">{{demoNote}}</p>
+        </div>
+        <div class="turns">
+        <div class="turn" role="tabpanel" id="turn-them" aria-labelledby="tab-turn-them">
+          <div class="bubble pink first"><p class="who">{{saidThem}}<span lang="{{demoLang}}">{{demoLangName}}</span></p><p class="line" lang="{{demoLang}}">{{demo1Src}}</p></div>
+          <div class="bubble blue"><p class="who">{{shownMe}}<span>{{languageName}}</span></p><p class="line">{{demo1Dst}}</p></div>
+        </div>
+        <div class="turn" role="tabpanel" id="turn-me" aria-labelledby="tab-turn-me" hidden>
+          <div class="bubble blue first"><p class="who">{{saidMe}}<span>{{languageName}}</span></p><p class="line">{{demo2Src}}</p></div>
+          <div class="bubble pink"><p class="who">{{heardThem}}<span lang="{{demoLang}}">{{demoLangName}}</span></p><p class="line" lang="{{demoLang}}">{{demo2Dst}}</p></div>
+        </div>
+        </div>
+        <div class="tipped">
+          <figure class="plate plate-subtitles"><figcaption>{{plateSubtitles}}</figcaption><img src="{{base}}assets/native-subtitles-{{imageLocale}}.png" alt="{{subtitlesAlt}}" width="1280" height="320"></figure>
+          <figure class="plate plate-wrist"><figcaption>{{plateWrist}}</figcaption><img src="{{base}}assets/native-wrist-{{imageLocale}}.png" alt="{{wristAlt}}" width="720" height="480"></figure>
+        </div>
+        <noscript><style>.turn-tabs{display:none}.turn[hidden]{display:grid!important}</style></noscript>
       </div>
     </section>
 
-    <section class="talk wrap" aria-labelledby="talk-title">
-      <h2 id="talk-title" class="line">{{talkTitle}}</h2>
-      <ol class="turns">
-        <li class="turn"><span class="who">{{demoThem}}</span><p class="said" lang="{{demoLang}}" data-text="{{demo1Src}}">{{demo1Src}}</p><p class="means">{{demo1Dst}}</p></li>
-        <li class="turn mine"><span class="who">{{demoMe}}</span><p class="said" data-text="{{demo2Src}}">{{demo2Src}}</p><p class="means" lang="{{demoLang}}">{{demo2Dst}}</p></li>
-        <li class="turn"><span class="who">{{demoThem}}</span><p class="said" lang="{{demoLang}}" data-text="{{demo3Src}}">{{demo3Src}}</p><p class="means">{{demo3Dst}}</p></li>
-      </ol>
-      <p class="fine">{{demoNote}}</p>
-      <div class="ways">
-        <article><h3 class="line">{{voiceTitle}}</h3><p>{{voiceBody}}</p></article>
-        <article><h3 class="line">{{subtitleTitle}}</h3><p>{{subtitleBody}}</p></article>
-        <article><h3 class="line">{{vrTitle}}</h3><p>{{vrBody}}</p></article>
-      </div>
+    <section class="ways wrap" aria-label="{{talkTitle}}">
+      <article class="way way-out">
+        <h2>{{voiceTitle}}</h2>
+        <p class="ribbon"><span class="from">{{routeMine1}}</span><svg viewBox="0 0 48 24" width="48" height="24" aria-hidden="true"><path d="M2 12h42m-9-9 9 9-9 9"/></svg><span class="to">{{routeMine2}}</span></p>
+        <p class="way-body">{{voiceBody}}</p>
+      </article>
+      <article class="way way-in">
+        <h2>{{subtitleTitle}}</h2>
+        <p class="ribbon"><span class="from">{{routeTheirs1}}</span><svg viewBox="0 0 48 24" width="48" height="24" aria-hidden="true"><path d="M2 12h42m-9-9 9 9-9 9"/></svg><span class="to">{{routeTheirs2}}</span></p>
+        <p class="way-body">{{subtitleBody}}</p>
+      </article>
     </section>
 
-    <section class="inside" id="inside" aria-labelledby="inside-title">
-      <div class="wrap">
-        <h2 id="inside-title" class="line">{{insideTitle}}</h2>
+    <section class="inside wrap" id="inside" aria-labelledby="inside-title">
+      <div class="inside-text">
+        <h2 id="inside-title">{{insideTitle}}</h2>
         <div class="gallery-tabs" role="tablist" aria-label="{{galleryLabel}}">
-          <button type="button" role="tab" id="tab-subtitles" aria-selected="true" aria-controls="panel-subtitles" tabindex="0">{{tabSubtitles}}</button>
-          <button type="button" role="tab" id="tab-desktop" aria-selected="false" aria-controls="panel-desktop" tabindex="-1">{{tabDesktop}}</button>
+          <button type="button" role="tab" id="tab-steamvr" aria-selected="true" aria-controls="panel-steamvr" tabindex="0">SteamVR</button>
+          <button type="button" role="tab" id="tab-subtitles" aria-selected="false" aria-controls="panel-subtitles" tabindex="-1">{{tabSubtitles}}</button>
           <button type="button" role="tab" id="tab-wrist" aria-selected="false" aria-controls="panel-wrist" tabindex="-1">{{tabWrist}}</button>
-          <button type="button" role="tab" id="tab-steamvr" aria-selected="false" aria-controls="panel-steamvr" tabindex="-1">SteamVR</button>
+          <button type="button" role="tab" id="tab-desktop" aria-selected="false" aria-controls="panel-desktop" tabindex="-1">{{tabDesktop}}</button>
         </div>
-        <div class="gallery">
-          <figure role="tabpanel" id="panel-subtitles" aria-labelledby="tab-subtitles" tabindex="0"><div class="stage stage-subtitles"><img src="{{base}}assets/native-subtitles-{{imageLocale}}.png" alt="{{subtitlesAlt}}" width="1280" height="320" loading="lazy"></div><figcaption>{{subtitlesCaption}}</figcaption></figure>
-          <figure role="tabpanel" id="panel-desktop" aria-labelledby="tab-desktop" tabindex="0" hidden><div class="stage"><img src="{{base}}assets/native-console-{{imageLocale}}.png" alt="{{desktopAlt}}" width="980" height="828" loading="lazy"></div></figure>
-          <figure role="tabpanel" id="panel-wrist" aria-labelledby="tab-wrist" tabindex="0" hidden><div class="stage stage-wrist"><img src="{{base}}assets/native-wrist-{{imageLocale}}.png" alt="{{wristAlt}}" width="720" height="480" loading="lazy"></div></figure>
-          <figure role="tabpanel" id="panel-steamvr" aria-labelledby="tab-steamvr" tabindex="0" hidden><div class="stage"><img src="{{base}}assets/native-steamvr-dashboard-{{imageLocale}}.png" alt="{{steamvrAlt}}" width="960" height="484" loading="lazy"></div></figure>
-        </div>
+        <div class="headset-note"><h3>{{vrTitle}}</h3><p>{{vrBody}}</p></div>
+      </div>
+      <div class="gallery">
+        <figure class="plate" role="tabpanel" id="panel-steamvr" aria-labelledby="tab-steamvr" tabindex="0"><img src="{{base}}assets/native-steamvr-dashboard-{{imageLocale}}.png" alt="{{steamvrAlt}}" width="960" height="484" loading="lazy"></figure>
+        <figure class="plate" role="tabpanel" id="panel-subtitles" aria-labelledby="tab-subtitles" tabindex="0" hidden><img src="{{base}}assets/native-subtitles-{{imageLocale}}.png" alt="{{subtitlesAlt}}" width="1280" height="320" loading="lazy"><figcaption>{{subtitlesCaption}}</figcaption></figure>
+        <figure class="plate" role="tabpanel" id="panel-wrist" aria-labelledby="tab-wrist" tabindex="0" hidden><img src="{{base}}assets/native-wrist-{{imageLocale}}.png" alt="{{wristAlt}}" width="720" height="480" loading="lazy"></figure>
+        <figure class="plate" role="tabpanel" id="panel-desktop" aria-labelledby="tab-desktop" tabindex="0" hidden><img src="{{base}}assets/native-console-{{imageLocale}}.png" alt="{{desktopAlt}}" width="980" height="828" loading="lazy"></figure>
         <p class="fine">{{galleryNote}}</p>
         <noscript><p class="fine">{{noScript}}</p><style>.gallery-tabs{display:none}.gallery [hidden]{display:block!important}</style></noscript>
       </div>
     </section>
 
-    <section class="speed wrap" aria-labelledby="speed-title">
-      <h2 id="speed-title" class="line">{{speedLine}}</h2>
-      <p class="fine">{{speedNote}}</p>
+    <section class="speed" aria-labelledby="speed-title">
+      <div class="wrap">
+        <h2 id="speed-title">{{speedLine}}</h2>
+        <div class="ruler" aria-hidden="true"><i class="spoken"></i><i class="arrived"></i><span class="at-start">{{speedStart}}</span><span class="at-first">{{speedFirst}}</span><span class="second first" style="--at:0%">0</span><span class="second" style="--at:33.33%">1</span><span class="second" style="--at:66.67%">2</span><span class="second last" style="--at:100%">3{{speedUnit}}</span></div>
+        <p class="fine">{{speedNote}}</p>
+      </div>
     </section>
 
     <section class="start wrap" id="start" aria-labelledby="start-title">
-      <div class="heading-row"><h2 id="start-title" class="line">{{startTitle}}</h2><a class="text-link" href="{{docsUrl}}">{{guide}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></a></div>
+      <div class="heading-row"><h2 id="start-title">{{startTitle}}</h2><a class="text-link" href="{{docsUrl}}">{{guide}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></a></div>
       <ol class="steps">
         <li><h3>{{step1Title}}</h3><p>{{step1Body}}</p><a class="text-link" href="https://github.com/VRCLT/VRCLT/releases/latest">{{downloadShort}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></a></li>
         <li><h3>{{step2Title}}</h3><p>{{step2Body}}</p><a class="text-link" href="#engines">{{enginesLink}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v9m-4-4 4 4 4-4"/></svg></a></li>
         <li><h3>{{step3Title}}</h3><p>{{step3Body}}</p><a class="text-link" href="https://vb-audio.com/Cable/">VB-CABLE<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></a></li>
       </ol>
       <figure class="audio-route">
-        <figcaption class="visually-hidden">{{audioRouteTitle}}</figcaption>
+        <figcaption>{{audioRouteTitle}}</figcaption>
         <ol>
-          <li>{{routeMicrophone}}</li>
-          <li translate="no">VRCLT</li>
-          <li translate="no">CABLE Input / Output</li>
-          <li translate="no">VRChat / Discord</li>
+          <li><span>{{routeMicrophone}}</span></li>
+          <li translate="no"><span>VRCLT</span></li>
+          <li translate="no"><span>CABLE Input / Output</span></li>
+          <li translate="no"><span>VRChat / Discord</span></li>
         </ol>
       </figure>
     </section>
 
     <section class="engines wrap" id="engines" aria-labelledby="engines-title">
-      <div class="engine-intro"><h2 id="engines-title" class="line">{{engineTitle}}</h2><p>{{engineBody}}</p><a class="text-link" href="{{docsUrl}}">{{engineGuide}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></a></div>
+      <div class="engine-intro"><h2 id="engines-title">{{engineTitle}}</h2><p>{{engineBody}}</p><a class="text-link" href="{{docsUrl}}">{{engineGuide}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></a></div>
       <div class="engine-list">
-        <a href="https://console.soniox.com/"><strong>Soniox</strong><span>{{console}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></span></a>
-        <a href="https://aistudio.google.com/apikey"><strong>Gemini 4 Live Translate</strong><span>{{getKey}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></span></a>
-        <a href="https://www.alibabacloud.com/product/modelstudio"><strong>Qwen LiveTranslate</strong><span>{{console}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></span></a>
-        <a href="https://platform.openai.com/api-keys"><strong>GPT (OpenAI Realtime)</strong><span>{{getKey}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></span></a>
+        <a href="https://console.soniox.com/"><strong>Soniox</strong><em>{{engineSoniox}}</em><span>{{getKey}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></span></a>
+        <a href="https://aistudio.google.com/apikey"><strong>Gemini 4 Live Translate</strong><em>{{engineGemini}}</em><span>{{getKey}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></span></a>
+        <a href="https://www.alibabacloud.com/product/modelstudio"><strong>Qwen LiveTranslate</strong><em>{{engineQwen}}</em><span>{{getKey}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></span></a>
+        <a href="https://platform.openai.com/api-keys"><strong>GPT (OpenAI Realtime)</strong><em>{{engineGpt}}</em><span>{{getKey}}<svg class="out" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></span></a>
       </div>
     </section>
 
-    <section class="faq wrap" aria-labelledby="faq-title"><h2 id="faq-title" class="line">{{faqTitle}}</h2><div class="faq-items">
+    <section class="faq wrap" aria-labelledby="faq-title"><h2 id="faq-title">{{faqTitle}}</h2><div class="faq-items">
       <details><summary>{{faq1Q}}<svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></summary><p>{{faq1A}}</p></details>
       <details><summary>{{faq2Q}}<svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></summary><p>{{faq2A}}</p></details>
       <details><summary>{{faq3Q}}<svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></summary><p>{{faq3A}}</p></details>
     </div></section>
 
     <section class="closing wrap" aria-labelledby="closing-title">
-      <h2 id="closing-title" class="line">{{closingTitle}}</h2>
-      <a class="play" href="https://github.com/VRCLT/VRCLT/releases/latest"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span>{{download}}</span></a>
+      <div class="turn">
+        <div class="tone sun" aria-hidden="true"><i></i></div>
+        <div class="bubble pink first"><p class="who">{{saidThem}}<span lang="{{demoLang}}">{{demoLangName}}</span></p><p class="line" lang="{{demoLang}}">{{demo3Src}}</p></div>
+        <div class="bubble blue"><p class="who">{{shownMe}}<span>{{languageName}}</span></p><p class="line">{{demo3Dst}}</p></div>
+      </div>
+      <div class="closing-text">
+        <h2 id="closing-title">{{closingTitle}}</h2>
+        <a class="plate-button" href="https://github.com/VRCLT/VRCLT/releases/latest"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span>{{download}}</span></a>
+        <p class="requirements">{{requirements}}</p>
+      </div>
     </section>
   </main>
 
-  <footer class="site-footer wrap"><a class="brand" href="{{home}}"><img src="{{base}}assets/logo-dark.svg" width="109" height="32" alt="VRCLT"></a><p>{{footerNote}}</p><div><a href="{{docsUrl}}">{{documentation}}</a><a href="https://github.com/VRCLT/VRCLT/issues">{{issues}}</a><a href="https://github.com/VRCLT/VRCLT/blob/main/LICENSE">MIT</a></div></footer>
-  <div class="scrub" aria-hidden="true"><i></i></div>
+  <footer class="site-footer wrap">
+    <a class="brand" href="{{home}}"><img src="{{base}}assets/logo-light.svg" width="109" height="32" alt="VRCLT"></a>
+    <p>{{footerNote}}</p>
+    <div class="footer-links"><a href="{{docsUrl}}">{{documentation}}</a><a href="https://github.com/VRCLT/VRCLT/issues">{{issues}}</a><a href="https://github.com/VRCLT/VRCLT/blob/main/LICENSE">MIT</a></div>
+    <div class="ink-bar" aria-hidden="true" translate="no"><i>PINK</i><i>BLUE</i><i>SUN</i><i>BLACK</i></div>
+  </footer>
 </body>
 </html>

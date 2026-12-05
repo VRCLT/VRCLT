@@ -11,24 +11,30 @@ Scope: the five-language landing page built from `site/index.html`. Visitor mode
 
 Audience and job: VRChat users who cannot follow or answer people speaking another language. The page should leave them wanting to download the Windows app, and that is the only action it promotes.
 
-Proof and content: real app renders with sample conversations; the measured 1.9 seconds to the first translated words with Gemini 4 Live Translate; four translation engines; MIT license; what it needs and what it costs, stated before the download.
+Proof and content: a sample conversation printed in both directions; real app renders (headset captions, wrist menu, SteamVR dashboard, console); the measured 1.9 seconds to the first translated words with Gemini 4 Live Translate; four translation engines and what each is for; MIT license; what it needs and what it costs, stated before the download.
 
-Constraints: static build from one template; self-hosted fonts; no tracking or external requests; readable without JavaScript; reduced motion honored; Korean copy is written first and the other four languages translate it.
+Constraints: static build from one template; self-hosted fonts; no tracking or external requests; readable without JavaScript; reduced motion honored; Korean copy is written first, in a polite register, and the other four languages translate it.
 
-Memorable moment: the headline is being translated while you read it.
+Memorable moment: a sentence printed in pink, and its translation landing over it in blue.
 
-Unresolved: the Japanese and Chinese copy has not been reviewed by native speakers.
+History: the maintainer rejected the first redesign (a synced-lyrics screen) on 2026-12-05 as text-only, unclear about what the app does and generic, then chose this direction from three coded first-viewport sketches. The chosen sketch is kept at `.impeccable/mocks/decision/riso.png`; its two large fields of black dots were a rendering accident and are not part of the direction.
+
+Unresolved:
+- The display face is the bundled Noto Sans CJK Bold with a thin same-colour stroke. A true heavy face (Noto Sans CJK Black, and a condensed heavy grotesque for English) would suit the world better; sourcing one means adding font files and has not been approved.
+- The console render in the gallery is from version 2.1 (its Gemini card reads "3.5 Live Translate") and shows the app idle, so the gallery opens on the SteamVR dashboard instead. New captures need the app run with a translation engine.
+- The headset caption render uses its own sample lines, not the sentences in the speech bubbles.
+- The Japanese and Chinese copy has not been reviewed by native speakers. Safari and Firefox have not been checked.
 
 ## Direction contract
 
-THESIS: A conversation read like synced lyrics: the line being spoken lights up and its translation lands right under it. Refuses the dark gradient hero with a screenshot beside a headline.
+THESIS: Two languages are two spot inks on one sheet. A sentence is printed in one ink and its translation overprints it in the other. Refuses the dark gradient hero with a screenshot beside a headline.
 
-OWN-WORLD: A drenched, slowly drifting colour field (deep violet ground with magenta, electric blue and lime). Very large bold lines: the current line is white, lines not being read are dimmed, translation lines are lime and smaller. Controls are player parts: a round play-style primary button, a scrubber, a lyrics-language selector, track rows.
+OWN-WORLD: Warm toothy paper; fluorescent pink for the other person's language, blue for yours, sunflower yellow for the action, black for type and keylines. Inks multiply where they overlap and halftone screens carry tone. Controls are printed: the keyline stays put and the fill sits a hair off it (sunflower on the download, with a second keyline in pink further off; blue on the selected tag). Section rules are printed in pink and blue; registration marks and a labelled ink bar stay in the margins.
 
-STORY: The visitor watches a line get translated as it is sung, understands VRCLT does this to live voice in both directions, sees the real app screens, learns what it needs and costs, and downloads.
+STORY: The visitor sees someone's sentence printed in pink and their own-language caption land over it in blue, flips the direction, sees the real app screens tipped in like photographs, learns what the app needs and costs, and downloads.
 
-FIRST VIEWPORT: Full-bleed colour field. The headline is the current lyric line at display size, filling from left to right; under it the same line appears in another language, cycling through languages. Below: one sentence, then the download control with the requirements beside it. Top bar: wordmark, lyrics-language selector, GitHub. A scrubber along the bottom edge shows progress through the page.
+FIRST VIEWPORT: Left: the headline stacked in heavy lines, black then blue, with a pink halftone running from its last line across to the sheet; one sentence; the download with the requirements under it. Right: two tags that flip the direction and the note that this is a sample; a large pink speech bubble overprinted by a blue one under a halftone sun; two real app screens tipped in below, inside the fold at 1440 by 900. Top: wordmark, links, language menu.
 
-FORM: The synced-lyrics screen of a music app; first on the second ordered list; seed:6320374feaab049a. Signature interaction: lines light up as they reach the reading position, and the pointer carries a small ring whose bars bounce with its speed. Motion grammar: left-to-right fills, lines rising with an exponential ease-out, a drifting ground.
+FORM: Risograph-textured web system; first dealt challenger of the bolder hand, chosen by the maintainer from a coded sketch; seed:6320374feaab049a. Signature interaction: the pointer is the third ink, a yellow spot that overprints whatever it crosses, with a crosshair that inverts what is under it. Motion grammar: a plate is laid in one pass from its side, a hair out of register, then snaps into place; further down plates slide into register with the scroll; the ruler under the measured number is spoken in real time; hover shakes a control's plates apart; reduced motion locks every layer in register.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

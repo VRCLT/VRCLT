@@ -65,6 +65,11 @@ promoted.
 - Visual direction requested for the redesign (maintainer's words, 2026-12-05):
   contest-grade, striking within two seconds, hard-working copy, one playful
   mouse pointer, more colorful yet with refined passages, a Gen-Z feel.
+- The first redesign (a synced-lyrics screen) was rejected by the maintainer the
+  same day as text-only, unclear about what the app does, and generic. The
+  first screen must show the product at work, not only type.
+- Chosen direction (maintainer, 2026-12-05, from three coded sketches): a
+  risograph print. Two spot inks stand for the two languages.
 
 ## Evidence on Hand
 

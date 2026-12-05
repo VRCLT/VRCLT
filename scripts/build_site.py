@@ -11,11 +11,13 @@ import hashlib
 import json
 import re
 import shutil
+import struct
+import zlib
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "site"
@@ -24,24 +26,58 @@ LANGUAGES = {"en": "English", "ko": "한국어", "ja": "日本語", "zh": "简�
 SCREENSHOT_LOCALES = ("en", "ko", "ja", "zh")
 
 
+PAPER, INK, PINK, BLUE, SUN = "#F4EFE3", "#1B1A1F", "#FF4F9A", "#3566E8", "#FFD21F"
+APP_RENDER = "Origin: native VRCLT app capture with example text, copied from docs/images in the VRCLT repository."
+DRAWN_HERE = "Origin: drawn by scripts/build_site.py from the brand assets in docs/brand of the VRCLT repository."
+
+
+def stamp(path: Path, origin: str) -> None:
+    """Record where a published image came from, as a PNG text chunk before IEND."""
+    data = path.read_bytes()
+    body = b"impeccable:prompt\x00" + origin.encode("latin-1")
+    chunk = struct.pack(">I", len(body)) + b"tEXt" + body + struct.pack(">I", zlib.crc32(b"tEXt" + body))
+    end = data.rindex(b"IEND") - 4
+    path.write_bytes(data[:end] + chunk + data[end:])
+
+
+def overprint(canvas: Image.Image, colour: str, shape: str, box: tuple, radius: int = 0) -> Image.Image:
+    """Lay one spot ink over the sheet; inks multiply where they overlap."""
+    plate = Image.new("RGB", canvas.size, "#FFFFFF")
+    draw = ImageDraw.Draw(plate)
+    if shape == "circle":
+        draw.ellipse(box, fill=colour)
+    else:
+        draw.rounded_rectangle(box, radius=radius, fill=colour)
+    return ImageChops.multiply(canvas, plate)
+
+
 def social_image(assets: Path) -> None:
-    canvas = Image.new("RGB", (1200, 630), "#170B36")
-    logo = Image.open(ROOT / "docs" / "brand" / "logo-dark.png").convert("RGBA")
-    logo.thumbnail((748, 220), Image.Resampling.LANCZOS)
-    canvas.paste(logo, (80, 100), logo)
+    bold = ImageFont.truetype(str(ROOT / "assets" / "fonts" / "PretendardJP-Bold.otf"), 76)
+    small = ImageFont.truetype(str(ROOT / "assets" / "fonts" / "PretendardJP-Regular.otf"), 27)
+    said = ImageFont.truetype(str(ROOT / "assets" / "fonts" / "PretendardJP-Bold.otf"), 44)
+    canvas = Image.new("RGB", (1200, 630), PAPER)
+    canvas = overprint(canvas, SUN, "circle", (860, -150, 1290, 280))
+    canvas = overprint(canvas, PINK, "rounded", (620, 96, 1080, 330), 46)
+    canvas = overprint(canvas, BLUE, "rounded", (760, 268, 1150, 500), 46)
     draw = ImageDraw.Draw(canvas)
-    font = ROOT / "assets" / "fonts" / "PretendardJP-Regular.otf"
-    bold = ROOT / "assets" / "fonts" / "PretendardJP-Bold.otf"
-    draw.text((92, 340), "Just talk. We’ll translate.",
-              font=ImageFont.truetype(str(bold), 62), fill="#FFFFFF")
-    draw.text((94, 440), "Live voice translation and captions for VRChat and Discord",
-              font=ImageFont.truetype(str(font), 27), fill="#C8FF4F")
+    logo = Image.open(ROOT / "docs" / "brand" / "logo-light.png").convert("RGBA")
+    logo.thumbnail((272, 80), Image.Resampling.LANCZOS)
+    canvas.paste(logo, (72, 64), logo)
+    draw.text((72, 222), "Just talk.", font=bold, fill=INK)
+    draw.text((72, 312), "We’ll translate.", font=bold, fill=BLUE)
+    draw.text((74, 446), "Live voice translation and captions", font=small, fill=INK)
+    draw.text((74, 484), "for VRChat and Discord", font=small, fill=INK)
+    draw.text((662, 150), "はじめまして！", font=said, fill=INK)
+    draw.text((800, 388), "Nice to meet you!", font=ImageFont.truetype(
+        str(ROOT / "assets" / "fonts" / "PretendardJP-Bold.otf"), 36), fill="#FFFFFF")
     canvas.save(assets / "social.png", optimize=True)
+    stamp(assets / "social.png", DRAWN_HERE)
     icon = Image.open(ROOT / "docs" / "brand" / "icon-1024.png").convert("RGBA")
-    touch = Image.new("RGB", (180, 180), "#170B36")
+    touch = Image.new("RGB", (180, 180), PAPER)
     icon = icon.resize((180, 180), Image.Resampling.LANCZOS)
     touch.paste(icon, (0, 0), icon)
     touch.save(assets / "apple-touch-icon.png", optimize=True)
+    stamp(assets / "apple-touch-icon.png", DRAWN_HERE)
 
 
 class LinkCollector(HTMLParser):
@@ -95,6 +131,8 @@ def main() -> None:
     )).hexdigest()[:12]
     assets = OUTPUT / "assets"
     assets.mkdir(parents=True, exist_ok=True)
+    for leftover in assets.iterdir():  # everything in here is written again below
+        leftover.unlink()
     for name in ("styles.css", "app.js", "locale.js"):
         shutil.copyfile(SOURCE / name, OUTPUT / name)
     shutil.copyfile(ROOT / "LICENSE", OUTPUT / "LICENSE")
@@ -126,6 +164,7 @@ def main() -> None:
         for kind in ("native-console", "native-subtitles", "native-wrist", "native-steamvr-dashboard"):
             name = f"{kind}-{locale}.png"
             shutil.copyfile(ROOT / "docs" / "images" / name, assets / name)
+            stamp(assets / name, APP_RENDER)
     social_image(assets)
 
     urls = []
@@ -134,6 +173,8 @@ def main() -> None:
         base = "../" if route else "./"
         urls.append(site_url + route)
         values = {key: html.escape(value, quote=True) for key, value in content[locale].items()}
+        # In the pitch, [[double brackets]] mark the two phrases that get the highlighter.
+        values["heroSub"] = re.sub(r"\[\[(.+?)\]\]", r"<b>\1</b>", values["heroSub"])
         image_locale = "zh" if locale == "zh-hant" else locale
         values.update(base=base, home="./", imageLocale=image_locale,
                       siteVersion=site_version,
@@ -145,15 +186,6 @@ def main() -> None:
                       siteUrl=html.escape(site_url, quote=True), canonical=html.escape(site_url + f"{locale}/", quote=True),
                       docsUrl="https://github.com/VRCLT/VRCLT/blob/main/" +
                       ("README.md" if locale == "en" else f"README.{image_locale}.md"))
-        # Under the headline the same two sentences arrive in the other languages.
-        # Simplified and Traditional Chinese read alike here, so each page shows one.
-        others = [code for code in ("en", "ja", "ko", "zh-hant" if locale == "zh-hant" else "zh")
-                  if code != locale]
-        echoes = [{"lang": content[code]["lang"], "a": content[code]["hero1"], "b": content[code]["hero2"]}
-                  for code in others]
-        values.update(echoLang=echoes[0]["lang"], echo1=html.escape(echoes[0]["a"]),
-                      echo2=html.escape(echoes[0]["b"]),
-                      heroEchoes=html.escape(json.dumps(echoes, ensure_ascii=False), quote=True))
         values["languageLinks"] = "".join(
             f'<a href="{base}{code}/?v={site_version}" data-language="{code}" lang="{content[code]["lang"]}"'
             f' hreflang="{content[code]["lang"]}"' + (' aria-current="page"' if code == locale else '') +
