@@ -151,11 +151,12 @@ def main() -> None:
         shutil.copyfile(ROOT / "docs" / "brand" / name, assets / name)
     for name in ("icon.svg", "icon.ico"):
         shutil.copyfile(ROOT / "assets" / name, assets / name)
-    for name in ("vrclt-sans-regular.woff2", "vrclt-sans-bold.woff2", "LICENSE-NotoSansCJK.txt"):
+    for name in ("vrclt-sans-regular.woff2", "vrclt-sans-bold.woff2", "vrclt-sans-black.woff2",
+                 "LICENSE-NotoSansCJK.txt"):
         shutil.copyfile(SOURCE / "assets" / name, assets / name)
     css = (SOURCE / "styles.css").read_text(encoding="utf-8")
     font_versions = {}
-    for weight in ("regular", "bold"):
+    for weight in ("regular", "bold", "black"):
         name = f"vrclt-sans-{weight}.woff2"
         font_versions[weight] = hashlib.sha256((assets / name).read_bytes()).hexdigest()[:12]
         css = css.replace(name, f"{name}?v={font_versions[weight]}")
@@ -179,7 +180,7 @@ def main() -> None:
         values.update(base=base, home="./", imageLocale=image_locale,
                       siteVersion=site_version,
                       autoLanguage="" if route else " data-auto-language",
-                      fontVersion=font_versions["bold"],
+                      fontVersion=font_versions["bold"], displayFontVersion=font_versions["black"],
                       cssVersion=hashlib.sha256((OUTPUT / "styles.css").read_bytes()).hexdigest()[:12],
                       jsVersion=hashlib.sha256((OUTPUT / "app.js").read_bytes()).hexdigest()[:12],
                       localeVersion=hashlib.sha256((OUTPUT / "locale.js").read_bytes()).hexdigest()[:12],

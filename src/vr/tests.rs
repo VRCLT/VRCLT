@@ -490,23 +490,35 @@ fn export_headset_previews() -> Result<()> {
         std::env::var_os("VRCLT_PREVIEW_DIR").context("VRCLT_PREVIEW_DIR")?,
     );
     let menu = Menu::default();
+    // The captions are the sample conversation on the website (site/content.json),
+    // so the page's speech bubbles and its headset screen say the same thing.
     for (locale, lang, words) in [
         (
             "en",
             Lang::En,
-            ["Hello! Can you hear me?", "Yes, loud and clear."],
+            [
+                "Nice to meet you! Where are you from?",
+                "Sounds good, let's go!",
+            ],
         ),
         (
             "ko",
             Lang::Ko,
-            ["안녕하세요. 잘 들리세요?", "네, 잘 들려요."],
+            ["처음 봬요! 어디서 왔어요?", "좋아요, 가요!"],
         ),
         (
             "ja",
             Lang::Ja,
-            ["こんにちは。聞こえますか？", "はい、よく聞こえます。"],
+            [
+                "はじめまして！どこから来たんですか？",
+                "いいですね、行きましょう！",
+            ],
         ),
-        ("zh", Lang::Zh, ["你好，听得见吗？", "听得很清楚。"]),
+        (
+            "zh",
+            Lang::Zh,
+            ["初次见面！你是从哪里来的？", "好啊，走吧！"],
+        ),
     ] {
         let mut cfg = Config::default();
         cfg.data["provider"] = "soniox".into();

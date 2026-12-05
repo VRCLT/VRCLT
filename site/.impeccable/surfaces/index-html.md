@@ -19,10 +19,10 @@ Memorable moment: a sentence printed in pink, and its translation landing over i
 
 History: the maintainer rejected the first redesign (a synced-lyrics screen) on 2026-12-05 as text-only, unclear about what the app does and generic, then chose this direction from three coded first-viewport sketches. The chosen sketch is kept at `.impeccable/mocks/decision/riso.png`; its two large fields of black dots were a rendering accident and are not part of the direction.
 
+Resolved on 2026-12-05, after the maintainer approved the build: the display face is Noto Sans CJK KR Black (one family in all five languages; a separate condensed face for English was left out); the console in the gallery was captured again from the 2.2.1 build; the headset captions were rendered again with the sentences in the speech bubbles.
+
 Unresolved:
-- The display face is the bundled Noto Sans CJK Bold with a thin same-colour stroke. A true heavy face (Noto Sans CJK Black, and a condensed heavy grotesque for English) would suit the world better; sourcing one means adding font files and has not been approved.
-- The console render in the gallery is from version 2.1 (its Gemini card reads "3.5 Live Translate") and shows the app idle, so the gallery opens on the SteamVR dashboard instead. New captures need the app run with a translation engine.
-- The headset caption render uses its own sample lines, not the sentences in the speech bubbles.
+- The console capture shows the app waiting, without an API key. A capture of it translating needs a real session.
 - The Japanese and Chinese copy has not been reviewed by native speakers. Safari and Firefox have not been checked.
 
 ## Direction contract

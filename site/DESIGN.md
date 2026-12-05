@@ -14,19 +14,19 @@ typography:
   display:
     fontFamily: "VRCLT Sans, Malgun Gothic, Yu Gothic UI, Microsoft YaHei, sans-serif"
     fontSize: "clamp(2.5rem, calc(100cqw / var(--fit)), 5.8rem)"
-    fontWeight: 700
+    fontWeight: 900
     lineHeight: 1.04
     letterSpacing: "-0.02em"
   headline:
     fontFamily: "VRCLT Sans, Malgun Gothic, Yu Gothic UI, Microsoft YaHei, sans-serif"
     fontSize: "clamp(1.9rem, 1rem + 3.1vw, 3.4rem)"
-    fontWeight: 700
+    fontWeight: 900
     lineHeight: 1.14
     letterSpacing: "-0.03em"
   line:
     fontFamily: "VRCLT Sans, Malgun Gothic, Yu Gothic UI, Microsoft YaHei, sans-serif"
     fontSize: "clamp(1.3rem, 5.3cqw, 3.1rem)"
-    fontWeight: 700
+    fontWeight: 900
     lineHeight: 1.22
     letterSpacing: "-0.03em"
   title:
@@ -194,7 +194,7 @@ There is one theme: light, on paper (`color-scheme: light`).
 - Halftone dots carry tone. No soft blend is ever visible.
 - Printed controls: the black keyline stays put and the fill sits off register.
 - No shadows. Depth is the order in which the plates were laid.
-- One sans family in two weights; the headline is sized to its column, per language.
+- One sans family in three weights: Black for headings and the conversation, Bold for labels, Regular for reading. The headline is sized to its column, per language.
 - Real app screens, tipped in at a slight angle on a flat of ink.
 - With a mouse, the pointer is a sunflower ink spot that overprints what it crosses.
 - Five languages from one template. Korean is written first, in a polite register.
@@ -263,25 +263,21 @@ A token is not the only place its value is written. Changing an ink means changi
 
 **Label/Mono Font:** none; labels use the same family
 
-**Character:** One heavy sans, set large and tight for display and plain for reading. VRCLT Sans is Noto Sans CJK KR, subset by `scripts/make_site_fonts.py` to ASCII plus the characters in `content.json`, and self-hosted as two WOFF2 files (Regular 400, Bold 700) with `font-display: swap`; the bold file is preloaded. `font-synthesis: none`, so there is no faux bold or italic. A character missing from the subset falls back to a system font, so the script is rerun after a copy change.
+**Character:** One sans in three weights: Black, set large and tight, for display; Bold for labels and controls; Regular for reading. VRCLT Sans is Noto Sans CJK KR, subset by `scripts/make_site_fonts.py` and self-hosted as three WOFF2 files with `font-display: swap`. Regular (400) and Bold (700) hold ASCII plus every character in `content.json`. Black (900) holds only what the template sets in it, the headings and the sentences of the sample conversation, so it is the smallest of the three; its source is not bundled with the app, and the script downloads it once from the Noto CJK repository and checks it against a pinned hash. The Black and Bold files are preloaded. `font-synthesis: none`, so there is no faux bold or italic. A character missing from a subset falls back to a system font, so the script is rerun after a copy change.
 
 ### Hierarchy
 
-- **Display** (700, `clamp(2.5rem, calc(100cqw / var(--fit)), 5.8rem)`, 1.04, -0.02em): the headline. Two sentences, each its own block, the first black and the second blue. It is sized to its column (The Fit Rule). At 46rem and below it is `clamp(1.7rem, calc(100cqw / var(--fit)), 4.3rem)`.
-- **Headline** (700, `clamp(1.9rem, 1rem + 3.1vw, 3.4rem)` as `--h2`, 1.14, -0.03em): section headings.
-- **Line** (700, `clamp(1.3rem, 5.3cqw, 3.1rem)`, 1.22, -0.03em): the sentence inside a speech bubble, sized to the sheet with container units.
+- **Display** (900, `clamp(2.5rem, calc(100cqw / var(--fit)), 5.8rem)`, 1.04, -0.02em): the headline. Two sentences, each its own block, the first black and the second blue. It is sized to its column (The Fit Rule). At 46rem and below it is `clamp(1.7rem, calc(100cqw / var(--fit)), 4.3rem)`.
+- **Headline** (900, `clamp(1.9rem, 1rem + 3.1vw, 3.4rem)` as `--h2`, 1.14, -0.03em): section headings.
+- **Line** (900, `clamp(1.3rem, 5.3cqw, 3.1rem)`, 1.22, -0.03em): the sentence inside a speech bubble, sized to the sheet with container units.
 - **Title** (700, 1.3rem, 1.35, -0.02em): step titles and the headset note. Close to it, all 700: the download label (1.3rem, 1.3), ribbon text (`clamp(1rem, 0.7rem + 1.3vw, 1.6rem)`, 1.35; 0.95rem at 46rem and below), engine names (`clamp(1.15rem, 0.9rem + 1vw, 1.6rem)`, 1.3, -0.02em) and questions (1.2rem).
 - **Body** (400, root size, 1.68): paragraphs in black. The root size is `clamp(100%, 0.6rem + 0.45vw, 118.75%)`: 16px up to a window about 1420px wide, rising to 19px at about 2090px. Paragraphs are held to 26rem (the pitch sentence, at 1.14rem), 38rem (the two ribbon paragraphs, at 1.1rem) or 44rem (answers).
 - **Label** (700, 0.95rem): header links, the language menu and audio-route chips. Smaller labels keep the weight: tags and the key link on an engine row 0.92rem, the speaker label in a bubble `clamp(0.8rem, 1.75cqw, 0.98rem)`, ruler labels 0.82rem (tabular figures for the seconds), labels on tipped-in screens 0.78rem.
 - **Fine** (400, 0.82rem, soft ink): the notes beside sample data and under the measured number (black on the sunflower band). Near it, also soft ink: the requirements line 0.86rem, the footer 0.88rem, the gallery caption 0.9rem, engine descriptions 0.95rem.
 
-Headings and bubble lines are balanced (`text-wrap: balance`) with strict line breaking. The headline and section headings carry a 0.012em stroke in their own colour, so display sizes gain a little ink as they do in print.
+Headings and bubble lines are balanced (`text-wrap: balance`) with strict line breaking. The numerals of the three steps are set in the Black as well.
 
 A section opens with its heading; no smaller label sits above a heading anywhere on the page. The only tracked capitals are the four ink names in the footer's colour bar (0.62rem, 700, 0.08em). They belong to that mark and are not a label style.
-
-### Known gap
-
-The display face is the bundled Bold with the thin stroke described above. A true heavy face would suit the print better (the surface brief names Noto Sans CJK Black, and a condensed heavy grotesque for English), but sourcing one means adding font files and has not been approved. The stroke is a stand-in for that face. It is recorded here as what is built, not as the intended display weight.
 
 ### Named Rules
 

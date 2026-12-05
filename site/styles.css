@@ -12,6 +12,14 @@
   font-weight: 700;
   font-display: swap;
 }
+/* The display weight holds only the headings and the sample conversation. */
+@font-face {
+  font-family: "VRCLT Sans";
+  src: url("./assets/vrclt-sans-black.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+}
 
 /* A risograph print: warm paper, one spot ink per language (pink for the other
    person, blue for you), sunflower for the action, black for type. Inks multiply
@@ -42,7 +50,7 @@
   color-scheme: light;
   scrollbar-color: var(--blue) var(--paper);
 }
-:root:lang(en) { --fit: 4.85; }
+:root:lang(en) { --fit: 4.95; }
 :root:lang(ja) { --fit: 8.05; }
 :root:lang(zh) { --fit: 5.3; }
 * { box-sizing: border-box; }
@@ -67,9 +75,9 @@ a:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-v
 .skip-link { position: absolute; left: 1rem; top: -4rem; z-index: 30; padding: 0.6rem 1rem; background: var(--ink); color: var(--paper); border-radius: 0.5rem; font-weight: 700; }
 .skip-link:focus { top: 1rem; }
 
-/* Type: one heavy sans; display sizes gain a little ink, as they do in print. */
-h1, h2, h3, .line { font-weight: 700; text-wrap: balance; line-break: strict; }
-h1, h2 { -webkit-text-stroke: 0.012em currentColor; }
+/* Type: one sans in three weights. Headings and the conversation are set in its Black. */
+h1, h2, h3, .line { font-weight: 900; text-wrap: balance; line-break: strict; }
+h3 { font-weight: 700; }
 h2 { font-size: var(--h2); line-height: 1.14; letter-spacing: -0.03em; }
 h3 { font-size: 1.3rem; line-height: 1.35; letter-spacing: -0.02em; }
 :lang(ko) { word-break: keep-all; }
@@ -231,7 +239,7 @@ h1 .tone { right: -0.62em; bottom: -0.32em; width: 2.7em; }
 .heading-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 1rem 2rem; }
 .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem 3rem; margin-top: 3rem; counter-reset: step; }
 .steps li { position: relative; display: grid; gap: 0.6rem; justify-items: start; align-content: start; padding-top: 6.6rem; counter-increment: step; }
-.steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 5.2rem; height: 5.2rem; display: grid; place-items: center; border-radius: 50%; background: var(--spot) var(--wear); font-size: 2.6rem; font-weight: 700; line-height: 1; }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 5.2rem; height: 5.2rem; display: grid; place-items: center; border-radius: 50%; background: var(--spot) var(--wear); font-size: 2.6rem; font-weight: 900; line-height: 1; }
 .steps li::after { content: ""; position: absolute; left: 0.5rem; top: 0.45rem; width: 5.2rem; height: 5.2rem; border-radius: 50%; border: var(--line) solid var(--ink); }
 .steps li:nth-child(1) { --spot: var(--pink); }
 .steps li:nth-child(2) { --spot: var(--blue); }
@@ -348,7 +356,7 @@ h1 .tone { right: -0.62em; bottom: -0.32em; width: 2.7em; }
   .site-header nav a:not([href^="http"]) { display: none; }
   /* On a phone each sentence of the headline takes one line, so the printed sheet starts in the first screen. */
   :root { --fit: 7.8; }
-  :root:lang(en) { --fit: 7.5; }
+  :root:lang(en) { --fit: 7.7; }
   :root:lang(zh) { --fit: 7.3; }
   :root:lang(ja) { --fit: 12.2; }
   .hero, .hero:lang(ja) { gap: 1.6rem; }

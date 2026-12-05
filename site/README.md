@@ -28,9 +28,12 @@ and real app screens are tipped in below. Inks multiply where they overlap, half
 screens carry tone, and plates sit a little out of register. `PRODUCT.md` and
 `DESIGN.md` record the product facts and the visual system; `.impeccable/surfaces/`
 holds the page's direction contract.
-Noto Sans CJK is self-hosted as two small WOFF2 subsets under `assets/`, with its OFL
-license alongside them. After changing any copy, refresh those subsets with
-`scripts/make_site_fonts.py` (build-time dependency: fonttools and brotli).
+Noto Sans CJK is self-hosted as three small WOFF2 subsets under `assets/`, with its OFL
+license alongside them. Regular and Bold hold every character in the copy. Black, the
+display weight, holds only the headings and the sample conversation. After changing any
+copy, refresh the subsets with `scripts/make_site_fonts.py` (build-time dependency:
+fonttools and brotli). The app does not bundle the Black weight, so the script downloads
+its source once from the Noto CJK repository into `build/fonts/` and checks a pinned hash.
 
 Korean copy is written first, in a polite register; the other four languages
 translate it. In the pitch, `[[double brackets]]` in `heroSub` mark the two phrases
@@ -67,4 +70,4 @@ tags in the first screen and the four gallery tabs (including arrow-key navigati
 language links, FAQ disclosures, and
 download/documentation targets. The builder validates local files and anchors.
 
-The release gallery uses native app captures and captions rendered with example text. To regenerate the headset panels, set `VRCLT_PREVIEW_DIR` to the absolute path of `docs/images` and run `cargo test --release export_headset_previews -- --ignored`.
+The gallery uses renders and captures of the app itself. The headset captions, wrist menu and SteamVR dashboard are rendered by a test: set `VRCLT_PREVIEW_DIR` to the absolute path of `docs/images` and run `cargo test --release export_headset_previews -- --ignored`. Its captions are the page's sample conversation, so keep the two in step when that copy changes. The console images are captures of the release build's window in each interface language, started with an empty settings folder and no API key.

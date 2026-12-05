@@ -128,11 +128,11 @@
     "typographyMeta": {
       "display": {
         "displayName": "Display",
-        "purpose": "The headline: two sentences, the first black and the second blue, sized to its column with container units and a per-language --fit. clamp(1.7rem, calc(100cqw / var(--fit)), 4.3rem) at 46rem and below. Carries a 0.012em stroke in its own colour."
+        "purpose": "The headline: two sentences, the first black and the second blue, sized to its column with container units and a per-language --fit. clamp(1.7rem, calc(100cqw / var(--fit)), 4.3rem) at 46rem and below."
       },
       "headline": {
         "displayName": "Headline",
-        "purpose": "Section headings (--h2). Carries a 0.012em stroke in its own colour."
+        "purpose": "Section headings (--h2)."
       },
       "line": {
         "displayName": "Line",
@@ -294,7 +294,7 @@
       "refersTo": "bubble-pink",
       "description": "One turn of the sample exchange: a sentence in one ink and its translation printed over it in the other. Pink is always the upper bubble and blue the lower; the overlap multiplies into violet.",
       "html": "<div style=\"padding:24px;background:var(--paper,#f4efe3) var(--tooth,none);color:var(--ink,#1b1a1f);font-family:'VRCLT Sans','Malgun Gothic','Yu Gothic UI','Microsoft YaHei',sans-serif;line-height:1.68;max-width:48rem\"><div class=\"ds-turn\"><div class=\"ds-bubble ds-bubble-pink\"><p class=\"ds-who\">상대가 말합니다<span lang=\"ja\">日本語</span></p><p class=\"ds-line\" lang=\"ja\">はじめまして！​どこから​来たんですか？</p></div><div class=\"ds-bubble ds-bubble-blue\"><p class=\"ds-who\">내 눈앞에 자막으로 뜹니다<span>한국어</span></p><p class=\"ds-line\">처음 봬요! 어디서 왔어요?</p></div></div></div>",
-      "css": ".ds-turn { position: relative; display: grid; container-type: inline-size; padding-bottom: 3rem; } .ds-bubble { position: relative; mix-blend-mode: multiply; border-radius: clamp(1.4rem, 5.8cqw, 3.2rem); padding: 4cqw 5.4cqw; background-image: var(--wear, none); } .ds-bubble::after { content: \"\"; position: absolute; top: calc(100% - 1px); width: clamp(2.2rem, 8cqw, 4.4rem); height: clamp(1.8rem, 6.4cqw, 3.6rem); background: inherit; } .ds-bubble-pink { grid-row: 1; width: 74%; background-color: var(--pink, #ff4f9a); color: var(--ink, #1b1a1f); rotate: -3deg; padding-bottom: 13cqw; } .ds-bubble-pink::after { left: 10%; clip-path: polygon(0 0, 100% 0, 12% 100%); } .ds-bubble-blue { grid-row: 2; justify-self: end; width: 71%; margin-top: -8.6cqw; background-color: var(--blue, #3566e8); color: #fff; rotate: 2.2deg; padding-top: 9.6cqw; padding-bottom: 4cqw; } .ds-bubble-blue::after { right: 42%; clip-path: polygon(0 0, 100% 0, 88% 100%); } .ds-who { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.7rem; font-size: clamp(0.8rem, 1.75cqw, 0.98rem); font-weight: 700; line-height: 1.4; } .ds-who span { font-weight: 400; border: 0.1rem solid currentColor; border-radius: 99rem; padding: 0.05rem 0.7rem; } .ds-line { margin: 0.55em 0 0; font-size: clamp(1.3rem, 5.3cqw, 3.1rem); font-weight: 700; line-height: 1.22; letter-spacing: -0.03em; text-wrap: balance; line-break: strict; word-break: keep-all; overflow-wrap: anywhere; }"
+      "css": ".ds-turn { position: relative; display: grid; container-type: inline-size; padding-bottom: 3rem; } .ds-bubble { position: relative; mix-blend-mode: multiply; border-radius: clamp(1.4rem, 5.8cqw, 3.2rem); padding: 4cqw 5.4cqw; background-image: var(--wear, none); } .ds-bubble::after { content: \"\"; position: absolute; top: calc(100% - 1px); width: clamp(2.2rem, 8cqw, 4.4rem); height: clamp(1.8rem, 6.4cqw, 3.6rem); background: inherit; } .ds-bubble-pink { grid-row: 1; width: 74%; background-color: var(--pink, #ff4f9a); color: var(--ink, #1b1a1f); rotate: -3deg; padding-bottom: 13cqw; } .ds-bubble-pink::after { left: 10%; clip-path: polygon(0 0, 100% 0, 12% 100%); } .ds-bubble-blue { grid-row: 2; justify-self: end; width: 71%; margin-top: -8.6cqw; background-color: var(--blue, #3566e8); color: #fff; rotate: 2.2deg; padding-top: 9.6cqw; padding-bottom: 4cqw; } .ds-bubble-blue::after { right: 42%; clip-path: polygon(0 0, 100% 0, 88% 100%); } .ds-who { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.7rem; font-size: clamp(0.8rem, 1.75cqw, 0.98rem); font-weight: 700; line-height: 1.4; } .ds-who span { font-weight: 400; border: 0.1rem solid currentColor; border-radius: 99rem; padding: 0.05rem 0.7rem; } .ds-line { margin: 0.55em 0 0; font-size: clamp(1.3rem, 5.3cqw, 3.1rem); font-weight: 900; line-height: 1.22; letter-spacing: -0.03em; text-wrap: balance; line-break: strict; word-break: keep-all; overflow-wrap: anywhere; }"
     },
     {
       "name": "Screen Plate",
@@ -345,7 +345,7 @@
       "Halftone dots carry tone. No soft blend is ever visible.",
       "Printed controls: the black keyline stays put and the fill sits off register.",
       "No shadows. Depth is the order in which the plates were laid.",
-      "One sans family in two weights; the headline is sized to its column, per language.",
+      "One sans family in three weights: Black for headings and the conversation, Bold for labels, Regular for reading. The headline is sized to its column, per language.",
       "Real app screens, tipped in at a slight angle on a flat of ink.",
       "With a mouse, the pointer is a sunflower ink spot that overprints what it crosses.",
       "Five languages from one template. Korean is written first, in a polite register."
