@@ -1,17 +1,49 @@
+<div align="center">
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
   <img src="docs/brand/logo-light.svg" width="280" alt="VRCLT">
 </picture>
 
-[English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh.md)
+**Live two-way voice translation for VRChat and Discord**
 
-# VRCLT 2.1
+[![Release](https://img.shields.io/github/v/release/VRCLT/VRCLT?label=release&color=2ea8e6)](https://github.com/VRCLT/VRCLT/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/VRCLT/VRCLT/total?color=2ea8e6)](https://github.com/VRCLT/VRCLT/releases)
+[![Build](https://github.com/VRCLT/VRCLT/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/VRCLT/VRCLT/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea8e6)](LICENSE)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-2ea8e6)](https://github.com/VRCLT/VRCLT/releases/latest)
+[![Stars](https://img.shields.io/github/stars/VRCLT/VRCLT?style=flat&color=2ea8e6)](https://github.com/VRCLT/VRCLT/stargazers)
+
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows-x64%20EXE%20%2F%20ZIP-192C3D?style=for-the-badge)](https://github.com/VRCLT/VRCLT/releases/latest)
+
+[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
+
+[Website](https://vrclt.github.io/) · [Guides](https://github.com/VRCLT/VRCLT/wiki) · [Release notes](https://github.com/VRCLT/VRCLT/releases/latest) · [Changelog](CHANGELOG.md)
+
+![VRCLT console](docs/images/native-console-en.png)
+
+</div>
+
+# VRCLT
 
 Live translation for VRChat and Discord on Windows. Speak into your microphone, read what other people say, and control both directions from a single native console.
 
-**[Download for Windows](https://github.com/VRCLT/VRCLT/releases/latest)** | [Release notes](docs/releases/v2.2.0.md) | [Guides](https://github.com/VRCLT/VRCLT/wiki)
+## What it does
 
-![VRCLT 2.0](docs/images/native-console-en.png)
+- **Your voice in their language.** Speak into the microphone and the translation goes out as a voice through VB-CABLE and as text in the VRChat chatbox.
+- **Their words as captions.** What other people say appears as translated captions in the console, in a click-through desktop window and inside SteamVR.
+- **Controls inside the headset.** A wrist menu and a SteamVR dashboard change languages and settings without taking the headset off.
+- **Four engines, your own key.** Soniox, Gemini 4 Live Translate, Qwen LiveTranslate or GPT (OpenAI Realtime). The app is free; the provider you choose bills the translation.
+- **Updates itself.** New stable releases are installed when you quit.
+
+## Translation engines
+
+| Engine | Good for | API key |
+| --- | --- | --- |
+| Soniox | Speaker-labeled captions and a voice cloned from your own | [console.soniox.com](https://console.soniox.com/) |
+| Gemini 4 Live Translate | Starting within the free tier | [aistudio.google.com](https://aistudio.google.com/apikey) |
+| Qwen LiveTranslate | Alibaba Cloud Model Studio accounts | [alibabacloud.com](https://www.alibabacloud.com/product/modelstudio) |
+| GPT (OpenAI Realtime) | OpenAI accounts | [platform.openai.com](https://platform.openai.com/api-keys) |
 
 ## Quick start
 
@@ -46,4 +78,10 @@ Windows x64 builds use Rust stable MSVC, Visual Studio C++ tools, CMake and libc
 ./scripts/package_release.ps1 -SkipBuild
 ```
 
-[MIT](LICENSE) | [Third-party licenses](licenses)
+## Contributing
+
+Bug reports and ideas are welcome in [Issues](https://github.com/VRCLT/VRCLT/issues). For code, open a pull request into `main`: CI checks formatting with `cargo fmt --all --check` and runs the Windows test build. The [development guide](https://github.com/VRCLT/VRCLT/wiki/Development) and [docs/RELEASING.md](docs/RELEASING.md) describe the setup and the release flow.
+
+## License
+
+[MIT](LICENSE). Third-party notices are in [licenses](licenses). VRCLT is an independent project and is not affiliated with VRChat, Discord or Valve.

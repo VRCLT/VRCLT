@@ -35,6 +35,9 @@ impl Drop for ComApartment {
 const INPUT_RATE: usize = 48000;
 const FRAME: usize = 768; // 16 ms also gives one exact 256-sample VAD frame.
 const TAPS: usize = 49;
+/// How long after my own clearly audible speech the echo guard lets quieter sound
+/// through: the soft end of a word plus the pause the engines need to hear after it.
+const OWN_TAIL: Duration = Duration::from_secs(1);
 pub fn rms(samples: &[i16]) -> f32 {
     let sum: i64 = samples.iter().map(|&n| i64::from(n) * i64::from(n)).sum();
     (sum as f32 / samples.len().max(1) as f32).sqrt()
@@ -511,6 +514,7 @@ pub(crate) fn frame_processor<'a>(
     let echo_factor = cfg.n("/audio/echo_guard_multiplier", 4.).max(1.) as f32;
     let barge = cfg.n("/audio/echo_guard_barge_in_multiplier", 3.) as f32;
     let mut last_voice = None::<Instant>;
+    let mut own_voice = None::<Instant>;
     let mut gpu_requested = false;
     let mut was_gpu = false;
     let mut gpu = None;
@@ -605,7 +609,10 @@ pub(crate) fn frame_processor<'a>(
         let now = Instant::now();
         let guarded = !lane.inbound && echo.lock().is_some_and(|v| now - v < hold);
         let recent = last_voice.is_some_and(|at| now - at <= hangover);
-        if guarded && (barge <= 0. || gate_level < threshold * barge) {
+        // The guard keeps game audio from opening a turn. Once my own voice has
+        // opened one, the quiet syllables and endings that follow belong to it.
+        let speaking = own_voice.is_some_and(|at| now - at <= OWN_TAIL);
+        if guarded && (barge <= 0. || !speaking && gate_level < threshold * barge) {
             // A rejected echo must not re-enter the next request as pre-roll or hangover.
             preroll.clear();
             onset = Default::default();
@@ -640,6 +647,9 @@ pub(crate) fn frame_processor<'a>(
         if speech {
             last_voice = Some(now);
             *lane.last_voice.lock() = last_voice;
+            if !guarded || gate_level >= threshold * barge {
+                own_voice = last_voice;
+            }
             if lane.inbound {
                 *echo.lock() = last_voice;
             }
@@ -870,6 +880,28 @@ mod tests {
         }
         assert!(lane.last_voice.lock().is_some());
         assert_eq!(lane.input.drain(), expected);
+    }
+    #[test]
+    fn echo_guard_keeps_the_quiet_end_of_my_own_words() {
+        let cfg = Config::default();
+        let lane = Lane::new(false, 16000, true, Default::default(), None);
+        // Someone else is speaking in the game right now.
+        let echo = Mutex::new(Some(Instant::now()));
+        let mut capture = frame_processor(&cfg, &lane, &echo).unwrap();
+        let mut sent = |amplitude: i16| {
+            let mut block =
+                std::array::from_fn(|i| if i % 64 < 32 { amplitude } else { -amplitude });
+            capture(&mut block).unwrap();
+            lane.input.drain().len()
+        };
+        // Their voice leaking into the microphone is too quiet to be me and stays out.
+        assert_eq!(sent(200), 0);
+        assert!(lane.last_voice.lock().is_none());
+        // My voice is louder and opens the turn. Its quiet ending is part of it, even
+        // below the level that opens a turn; cutting it lost the last word.
+        assert!(sent(2000) > 0);
+        assert!(sent(200) > 0);
+        assert!(sent(60) > 0);
     }
     #[test]
     fn game_loopback_weights_both_stereo_channels_equally() {
