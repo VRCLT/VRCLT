@@ -230,6 +230,7 @@ pub struct Voices {
     loaded: bool,
     rx: Option<Receiver<Result<Library>>>,
     key: String,
+    region: String,
     error: String,
     delete: Option<String>,
     capture: Option<Capture>,
@@ -255,10 +256,13 @@ impl Voices {
         self.delete = None;
     }
     pub fn panel(&mut self, ui: &mut Ui, c: &mut Config, l: Lang, rt: &Runtime) {
+        // Voices belong to one project, so another key or region starts over.
         let key = c.key("soniox");
-        if self.key != key {
+        let region = c.s("/soniox/region");
+        if self.key != key || self.region != region {
             *self = Self {
                 key,
+                region: region.into(),
                 ..Default::default()
             };
         }
@@ -600,6 +604,9 @@ impl Voices {
                         }
                         if !self.error.is_empty() {
                             ui.colored_label(theme::ALERT, &self.error);
+                            if self.error.starts_with("Soniox 401") {
+                                theme::hint(ui, l.soniox_region_check());
+                            }
                         }
                     });
             });

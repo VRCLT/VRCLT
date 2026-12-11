@@ -511,6 +511,13 @@ pub(crate) fn frame_processor<'a>(
     let mut source_gate = (lane.inbound && lane.translating && use_vad)
         .then(|| source_gate::SourceGate::new(vad_threshold, hangover))
         .transpose()?;
+    // Sound below this never opens the gate, so the GPU filter may change its delay
+    // there. The source gate hands over plain silence for whatever it rejects.
+    let calm = if source_gate.is_some() {
+        f32::MIN_POSITIVE
+    } else {
+        threshold * 0.4
+    };
     let echo_factor = cfg.n("/audio/echo_guard_multiplier", 4.).max(1.) as f32;
     let barge = cfg.n("/audio/echo_guard_barge_in_multiplier", 3.) as f32;
     let mut last_voice = None::<Instant>;
@@ -563,7 +570,7 @@ pub(crate) fn frame_processor<'a>(
             lane.repaint();
         }
         let output = if let Some(g) = &mut gpu {
-            match g.process(frame) {
+            match g.process(frame, calm) {
                 Ok(mode) => mode,
                 Err(e) => {
                     *lane.gpu_filter.lock() = reuse::Status::Fallback(e.to_string());

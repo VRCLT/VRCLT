@@ -974,35 +974,6 @@ impl Studio {
                             "更快确定句子 (可能分得更细)",
                         ),
                     );
-                    let region = self.draft.s("/soniox/region").to_owned();
-                    ui.horizontal(|ui| {
-                        ui.label(l.t(
-                            "Soniox 지역",
-                            "Soniox region",
-                            "Soniox リージョン",
-                            "Soniox 区域",
-                        ));
-                        let regions = [("", "US"), ("eu", "EU"), ("jp", "JP"), ("in", "IN")];
-                        let name = regions.iter().find(|r| r.0 == region).map_or("US", |r| r.1);
-                        ComboBox::from_id_salt("soniox-region")
-                            .selected_text(name)
-                            .show_ui(ui, |ui| {
-                                for (id, name) in regions {
-                                    if ui.selectable_label(region == id, name).clicked() {
-                                        self.draft.data["soniox"]["region"] = id.into();
-                                    }
-                                }
-                            });
-                    });
-                    hint(
-                        ui,
-                        l.t(
-                            "API 키를 만든 프로젝트와 같은 지역이어야 합니다. 가까운 지역일수록 응답이 빠릅니다.",
-                            "Must match the region of the project that issued the key. A nearer region answers sooner.",
-                            "API キーを発行したプロジェクトと同じリージョンにしてください。近いほど応答が速くなります。",
-                            "必须与签发密钥的项目区域一致。区域越近，响应越快。",
-                        ),
-                    );
                     ui.collapsing(
                         l.t(
                             "목소리 이름이나 ID 직접 지정",
@@ -1063,7 +1034,54 @@ impl Studio {
                     ),
                 );
             }
+            if p == "soniox" {
+                self.soniox_region(ui);
+            }
         });
+    }
+    /// The region sits with the key because a Soniox key belongs to one region.
+    fn soniox_region(&mut self, ui: &mut Ui) {
+        let l = self.lang;
+        let regions = [
+            (
+                "",
+                l.t(
+                    "미국 (기본)",
+                    "United States (default)",
+                    "米国 (既定)",
+                    "美国 (默认)",
+                ),
+            ),
+            (
+                "eu",
+                l.t("유럽 (EU)", "European Union", "欧州 (EU)", "欧盟"),
+            ),
+            ("jp", l.t("일본", "Japan", "日本", "日本")),
+            ("in", l.t("인도", "India", "インド", "印度")),
+        ];
+        let saved = self.draft.s("/soniox/region").to_owned();
+        let region = regions.iter().find(|r| r.0 == saved).unwrap_or(&regions[0]);
+        ui.horizontal(|ui| {
+            ui.label(l.t("지역", "Region", "リージョン", "区域"));
+            ComboBox::from_id_salt("soniox-region")
+                .selected_text(region.1)
+                .show_ui(ui, |ui| {
+                    for (id, name) in regions {
+                        if ui.selectable_label(region.0 == id, name).clicked() {
+                            self.draft.data["soniox"]["region"] = id.into();
+                        }
+                    }
+                });
+        });
+        hint(
+            ui,
+            l.t(
+                "키는 발급한 Soniox 프로젝트의 지역에서만 쓸 수 있습니다. 가까운 지역의 프로젝트에서 받은 키일수록 응답이 빠릅니다.",
+                "A key works only in the region of the Soniox project that issued it. A key from a project in a nearer region answers sooner.",
+                "キーは、発行した Soniox プロジェクトのリージョンでのみ使えます。近いリージョンのプロジェクトのキーほど応答が速くなります。",
+                "密钥只能在签发它的 Soniox 项目所在区域使用。项目所在区域越近，响应越快。",
+            ),
+        );
     }
     fn audio_form(&mut self, ui: &mut Ui, ctx: &Context) {
         let l = self.lang;
@@ -1679,7 +1697,11 @@ impl Studio {
                 } else {
                     (network, 1)
                 };
+                let refused = n == 1 && crate::provider::key_rejected(&s);
                 ui.colored_label(ALERT, s);
+                if refused && self.cfg.engine(inbound) == "soniox" {
+                    hint(ui, l.soniox_region_check());
+                }
                 if ui
                     .link(l.t(
                         "연결 설정 열기",
@@ -1849,10 +1871,10 @@ fn filter_model_choice(
                 ui.selectable_value(gpu, false, "DeepFilterNet3 (CPU)");
                 ui.selectable_value(gpu, true, "NVIDIA Nemotron RE-USE (GPU)");
                 ui.small(l.t(
-                    "처음에 약 68 MiB 다운로드. 약 1초 뒤 음성이 전달됩니다.",
-                    "First use downloads 68 MiB. Audio is delayed by about one second.",
-                    "初回に約68 MiBを取得。音声は約1秒遅れます。",
-                    "首次下载约 68 MiB，音频约延迟一秒。",
+                    "처음에 약 68 MiB 다운로드. 음성은 0.7~1초 뒤에 전달됩니다.",
+                    "First use downloads 68 MiB. Audio is delayed by 0.7 to 1 second.",
+                    "初回に約68 MiBを取得。音声は0.7〜1秒遅れます。",
+                    "首次下载约 68 MiB，音频延迟 0.7 至 1 秒。",
                 ));
             });
     });
