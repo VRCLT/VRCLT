@@ -90,7 +90,11 @@ pub fn worker_main() -> Result<()> {
     Ok(())
 }
 
-const GRACE_FRAMES: usize = 24; // 384 ms after a complete window is available.
+// The answer for a block is awaited for 128 to 384 ms after its window is complete,
+// following how long the GPU has taken lately. Shorter blocks were tried instead and
+// cleaned speech in noise 2 to 4 dB worse.
+const MIN_GRACE: usize = 8;
+const MAX_GRACE: usize = 24;
 
 struct Job {
     id: u64,
@@ -204,10 +208,29 @@ impl Default for Playout {
     }
 }
 impl Playout {
-    fn queue(&mut self, block: Block) {
+    /// Starts the wait for a block's answer and returns its length in frames. A block
+    /// follows the one being played without a gap, so the wait is what is left of that
+    /// one. It moves to `wanted` only where the sound around the seam is below `quiet`:
+    /// the rest of the old block is skipped, or silence fills the longer wait.
+    fn queue(&mut self, block: Block, wanted: usize, quiet: f32) -> usize {
         debug_assert!(self.waiting.is_none());
+        let left = self.samples.len() / 256;
+        let rest = &self.source_levels[HOP / 256 - left..];
+        let calm = |levels: &[f32]| levels.iter().all(|&level| level < quiet);
+        let calm_start = || {
+            let mut frames = block.original[..512].chunks_exact(256);
+            frames.all(|frame| super::rms(frame) < quiet)
+        };
+        self.ticks = if left == 0
+            || (wanted + 1 < left && calm(rest))
+            || (wanted > left && calm(&rest[left.saturating_sub(2)..]) && calm_start())
+        {
+            wanted
+        } else {
+            left
+        };
         self.waiting = Some(block);
-        self.ticks = GRACE_FRAMES;
+        self.ticks
     }
     fn receive(&mut self, id: u64, samples: Option<Vec<i16>>) {
         if let Some(block) = &mut self.waiting
@@ -224,7 +247,6 @@ impl Playout {
         let Some(block) = self.waiting.take() else {
             return;
         };
-        debug_assert!(self.samples.is_empty());
         let mut core = block.original;
         for (level, frame) in self.source_levels.iter_mut().zip(core.chunks_exact(256)) {
             *level = super::rms(frame);
@@ -257,6 +279,9 @@ pub(super) struct Gpu {
     playout: Playout,
     next_id: u64,
     in_flight: bool,
+    asked: Instant,
+    // Frames the last answers took. The slowest of them sets the next wait.
+    took: VecDeque<usize>,
     last_sample: i16,
     started: Instant,
 }
@@ -289,11 +314,20 @@ impl Gpu {
             playout: Playout::default(),
             next_id: 0,
             in_flight: false,
+            asked: Instant::now(),
+            took: VecDeque::new(),
             last_sample: 0,
             started: Instant::now(),
         })
     }
-    pub fn process(&mut self, frame: &mut [i16; FRAME]) -> Result<Output> {
+    /// Frames to wait for the next answer: half again as long as the slowest recent one.
+    fn grace(&self) -> usize {
+        self.took.iter().max().map_or(MAX_GRACE, |slowest| {
+            (slowest * 3 / 2 + 2).clamp(MIN_GRACE, MAX_GRACE)
+        })
+    }
+    /// Sound below `quiet` never opens the gate, so the delay may change there.
+    pub fn process(&mut self, frame: &mut [i16; FRAME], quiet: f32) -> Result<Output> {
         match &*self.worker.state.lock() {
             Status::Preparing => {
                 ensure!(
@@ -307,6 +341,15 @@ impl Gpu {
         }
         while let Ok((id, samples)) = self.rx.try_recv() {
             self.in_flight = false;
+            // A block the worker could not begin in time asks for the longest wait.
+            let frames = match samples {
+                Some(_) => (self.asked.elapsed().as_millis() as usize).div_ceil(16),
+                None => MAX_GRACE,
+            };
+            self.took.push_back(frames.min(MAX_GRACE));
+            if self.took.len() > 32 {
+                self.took.pop_front();
+            }
             self.playout.receive(id, samples);
         }
         let mut mono = [0i16; 256];
@@ -320,17 +363,19 @@ impl Gpu {
             let id = self.next_id;
             self.next_id += 1;
             let silent = self.input[..WINDOW].iter().all(|&v| v == 0);
-            self.playout.queue(Block {
+            let block = Block {
                 id,
                 original: self.input[CONTEXT..CONTEXT + HOP].to_vec(),
                 restored: None,
                 silent,
-            });
+            };
+            let grace = self.playout.queue(block, self.grace(), quiet);
             if !silent && !self.in_flight {
+                self.asked = Instant::now();
                 let job = Job {
                     id,
                     samples: self.input[..WINDOW].to_vec(),
-                    deadline: Instant::now() + Duration::from_millis(GRACE_FRAMES as u64 * 16),
+                    deadline: self.asked + Duration::from_millis(grace as u64 * 16),
                     reply: self.reply.clone(),
                 };
                 match self.worker.jobs.try_send(job) {
@@ -366,19 +411,20 @@ mod tests {
         let mut play = Playout::default();
         let mut emitted = Vec::new();
         for id in 0..5 {
-            play.queue(Block {
+            let block = Block {
                 id,
                 original: vec![id as i16; HOP],
                 restored: None,
                 silent: false,
-            });
+            };
+            assert_eq!(play.queue(block, MAX_GRACE, 0.), MAX_GRACE);
             if id > 0 {
                 play.receive(id - 1, Some(vec![99; WINDOW]));
             }
             if id == 0 || id == 4 {
                 play.receive(id, Some(vec![10 + id as i16; WINDOW]));
             }
-            for _ in 0..=GRACE_FRAMES {
+            for _ in 0..=MAX_GRACE {
                 play.advance();
             }
             assert_eq!(
@@ -402,6 +448,47 @@ mod tests {
     }
 
     #[test]
+    fn the_wait_changes_only_where_the_seam_is_quiet() {
+        let mut play = Playout::default();
+        // One block period: a block arrives, then 32 frames are played.
+        let mut period = |sound: i16, wanted| {
+            let block = Block {
+                id: 0,
+                original: vec![sound; HOP],
+                restored: None,
+                silent: false,
+            };
+            let wait = play.queue(block, wanted, 40.);
+            let mut heard = Vec::new();
+            for _ in 0..HOP / 256 {
+                play.advance();
+                heard.push(play.samples.drain(..256.min(play.samples.len())).next());
+            }
+            (wait, heard)
+        };
+        let frames = |heard: &[Option<i16>], sound| heard.iter().filter(|&&v| v == sound).count();
+        // Nothing is playing at first, so the first block gets the wait that is wanted.
+        assert_eq!(period(500, MAX_GRACE).0, MAX_GRACE);
+        // A faster GPU shortens the wait, but not in the middle of speech.
+        assert_eq!(period(501, MIN_GRACE).0, MAX_GRACE);
+        assert_eq!(period(3, MIN_GRACE).0, MAX_GRACE);
+        // The quiet block is playing now: what is left of it beyond the new wait is skipped.
+        let (wait, heard) = period(503, MIN_GRACE);
+        assert_eq!(wait, MIN_GRACE);
+        assert_eq!(frames(&heard, Some(3)), MIN_GRACE);
+        assert_eq!(frames(&heard, Some(503)), 32 - MIN_GRACE);
+        // A slower GPU lengthens the wait at the next quiet seam, with silence in between.
+        assert_eq!(period(504, MAX_GRACE).0, MIN_GRACE);
+        assert_eq!(period(5, MAX_GRACE).0, MIN_GRACE);
+        let (wait, heard) = period(6, MAX_GRACE);
+        assert_eq!(wait, MAX_GRACE);
+        assert_eq!(
+            [Some(5), None, Some(6)].map(|sound| frames(&heard, sound)),
+            [MIN_GRACE, MAX_GRACE - MIN_GRACE, 32 - MAX_GRACE]
+        );
+    }
+
+    #[test]
     #[ignore = "requires a Vulkan GPU, VRCLT_GPU_BINARY and VRCLT_SPEECH_PCM"]
     fn live_gpu_worker_restores_speech_and_reports_exit() {
         let exe = std::env::var_os("VRCLT_GPU_BINARY").unwrap();
@@ -409,7 +496,7 @@ mod tests {
         let mut gpu = Gpu::start_with(std::path::Path::new(&exe)).unwrap();
         let mut second = Gpu::start_with(std::path::Path::new(&exe)).unwrap();
         assert!(std::sync::Arc::ptr_eq(&gpu.worker, &second.worker));
-        while gpu.process(&mut [0; FRAME]).unwrap() == Output::Preparing {
+        while gpu.process(&mut [0; FRAME], 40.).unwrap() == Output::Preparing {
             thread::sleep(Duration::from_millis(16));
         }
         let clock = Instant::now();
@@ -425,9 +512,9 @@ mod tests {
             dry.push(super::super::rms(&frame));
             // Both directions can contain speech concurrently in a real call.
             let mut other = frame;
-            second.process(&mut other).unwrap();
+            second.process(&mut other, 40.).unwrap();
             assert!(
-                gpu.process(&mut frame)
+                gpu.process(&mut frame, 40.)
                     .unwrap_or_else(|e| panic!("frame {i}, elapsed {:?}: {e}", clock.elapsed()))
                     != Output::Preparing
             );
@@ -437,23 +524,36 @@ mod tests {
                     .saturating_duration_since(Instant::now()),
             );
         }
-        let (delay, similarity) = (16..110)
-            .map(|offset| {
-                let y = &wet[offset..offset + 320];
-                let x = &dry[..320];
-                let dot: f32 = x.iter().zip(y).map(|(a, b)| a * b).sum();
-                let energy = |z: &[f32]| z.iter().map(|s| s * s).sum::<f32>().sqrt();
-                (offset, dot / (energy(x) * energy(y)))
-            })
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .unwrap();
+        // The delay of a stretch of speech, in frames, and how well the output follows it.
+        let track = |frames: std::ops::Range<usize>| {
+            (16..110)
+                .map(|offset| {
+                    let x = &dry[frames.clone()];
+                    let y = &wet[frames.start + offset..frames.end + offset];
+                    let dot: f32 = x.iter().zip(y).map(|(a, b)| a * b).sum();
+                    let energy = |z: &[f32]| z.iter().map(|s| s * s).sum::<f32>().sqrt();
+                    (offset, dot / (energy(x) * energy(y)))
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .unwrap()
+        };
+        // The wait starts at its longest and follows the GPU's speed from the first pause on.
+        let (first, later) = (track(0..120), track(200..320));
         println!(
-            "Live GPU speech envelope delay {} ms, similarity {similarity:.3}",
-            delay * 16
+            "Live GPU speech envelope delay {} ms (similarity {:.3}), then {} ms ({:.3}); frames the answers took: {:?}",
+            first.0 * 16,
+            first.1,
+            later.0 * 16,
+            later.1,
+            gpu.took
         );
-        assert!(similarity > 0.75, "restored speech must track the input");
+        assert!(
+            first.1 > 0.75 && later.1 > 0.75,
+            "restored speech must track the input"
+        );
+        assert!(later.0 <= first.0);
         gpu.worker.child.lock().kill().unwrap();
         gpu.worker.child.lock().wait().unwrap();
-        assert!((0..=HOP / 256).any(|_| gpu.process(&mut [0; FRAME]).is_err()));
+        assert!((0..=HOP / 256).any(|_| gpu.process(&mut [0; FRAME], 40.).is_err()));
     }
 }

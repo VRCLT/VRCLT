@@ -7,6 +7,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Release artifacts are attached to [GitHub Releases](https://github.com/VRCLT/VRCLT/releases)
 as a Windows x64 executable and a ZIP, each with its SHA-256 checksum.
 
+## [2.2.2] - 2026-12-11
+
+- Soniox translated voice starts while a long sentence is still being spoken. Soniox translates clause by clause, but its voice does not begin a short text until the text has ended, and VRCLT ended the text only with the sentence. A clause that ends in punctuation is now spoken as soon as its translation is final, and the next clause is synthesized in the meantime. With a 12-second sentence of four clauses (synthesized Korean speech translated to Japanese) the voice started 3.5 seconds sooner and finished 4.4 seconds sooner. A single short sentence is unchanged. Each clause is synthesized on its own, so the intonation starts again at each clause.
+- A Soniox voice text no longer stays open until the sentence ends. Soniox drops a text that stays open for about five seconds without speaking any of it; VRCLT now ends a text 0.15 seconds after a clause, and after 2 seconds at the latest.
+- The GPU speech filter (Nemotron RE-USE) delays audio by 0.7 to 1 second instead of about 1 second. It waited a fixed 384 ms for the GPU's answer to each block; the wait now follows how long recent answers took, between 128 and 384 ms, and changes only where the sound is too quiet to open the gate. On our development PC the delay went from 0.94 to 0.70 seconds with an otherwise idle GPU. It was not tested while a game loaded the GPU; the wait grows again when answers slow down.
+- The Soniox region is chosen next to the Soniox API key under **Connections**. It was under the advanced options, where it was easy to miss.
+- A Soniox key that the service refuses stops the session with a note to check the region instead of reconnecting without end. Soniox answers a key from another region's project the same way as a wrong key.
+
 ## [2.2.1] - 2026-12-05
 
 - The end of your own sentence is no longer dropped while someone else is speaking. The echo guard, which keeps game audio in the microphone from being translated, discarded every microphone frame below its barge-in level for 1.2 seconds after other speech, including the quiet syllables and endings of your own words. Once your voice has opened a turn, quieter sound now passes for one second after your last clearly audible frame.

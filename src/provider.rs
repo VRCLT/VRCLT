@@ -292,6 +292,22 @@ fn check_event(v: &Value) -> Result<()> {
     }
     Ok(())
 }
+/// Whether the service refused the key, so that connecting again cannot help.
+/// Soniox answers this way to a key from another region's project too.
+pub fn key_rejected(detail: &str) -> bool {
+    let lower = detail.to_lowercase();
+    [
+        "401",
+        "403",
+        "api key not valid",
+        "invalid api key",
+        "incorrect api key",
+        "unauthenticated",
+        "invalidapikey",
+    ]
+    .iter()
+    .any(|s| lower.contains(s))
+}
 pub async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
     let p = cfg.engine(lane.inbound);
     let key = cfg.key(p);
@@ -368,19 +384,8 @@ pub async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
                 } else {
                     e.to_string().replace(&key, "[redacted]")
                 };
-                let lower = detail.to_lowercase();
                 *lane.issue.lock() = detail.chars().take(250).collect();
-                if [
-                    "401",
-                    "403",
-                    "api key not valid",
-                    "invalid api key",
-                    "unauthenticated",
-                    "invalidapikey",
-                ]
-                .iter()
-                .any(|s| lower.contains(s))
-                {
+                if key_rejected(&detail) {
                     lane.phase(Phase::Stopped);
                     return;
                 }
@@ -878,6 +883,27 @@ async fn stream(
         }
     }
 }
+/// How long a clause waits for more text before it is spoken. The tokens of one answer
+/// arrive together, and a sentence that ends right after its clause stays in one piece.
+const CLAUSE_HOLD: Duration = Duration::from_millis(150);
+/// Soniox gives up on a text that stays open for about five seconds and says none of it.
+const OPEN_TEXT_LIMIT: Duration = Duration::from_secs(2);
+/// Soniox takes five texts at a time on one connection.
+const VOICE_TEXTS: usize = 5;
+/// Whether the translation so far ends where a speaker would pause.
+fn ends_clause(text: &str) -> bool {
+    text.trim_end_matches(|c: char| c.is_whitespace() || "\"'”’」』）)".contains(c))
+        .ends_with([
+            '、', '。', '，', '．', ',', '.', '!', '?', '！', '？', '…', '،', '؟', '।',
+        ])
+}
+/// One text handed to the voice. Texts are heard in the order they were opened.
+struct Spoken {
+    id: String,
+    audio: Vec<u8>,
+    ended: bool,
+    done: bool,
+}
 async fn speech(
     c: &Config,
     l: &Lane,
@@ -887,90 +913,130 @@ async fn speech(
 ) -> Result<()> {
     // Connecting takes longer than the first audio does, so one connection is opened
     // ahead of the first sentence and serves every sentence of the session.
-    let mut standby = connect(url, "soniox", key).await.ok();
-    loop {
-        let first = loop {
-            let closed = async {
-                match &mut standby {
-                    Some(ws) => !matches!(ws.next().await, Some(Ok(m)) if !m.is_close()),
+    let mut ws = connect(url, "soniox", key).await.ok();
+    // Soniox starts on a short text only once the text has ended. Each clause is
+    // therefore a text of its own, so the voice starts while the sentence goes on.
+    let mut spoken = VecDeque::<Spoken>::new();
+    // The text still being written: its id, what it says so far and when it ends.
+    let mut open = None::<(String, String, Instant)>;
+    let mut opened = 0u64;
+    let mut input = true;
+    let (mut sent, mut heard) = (Instant::now(), Instant::now());
+    while input || !spoken.is_empty() {
+        let wake = match &open {
+            Some((.., end)) => *end,
+            // The service closes a connection that stays silent for about 40 seconds.
+            None if spoken.is_empty() => sent + Duration::from_secs(20),
+            None => heard + Duration::from_secs(30),
+        };
+        let end_text = tokio::select! {
+            biased;
+            part = rx.recv(), if input && (open.is_some() || spoken.len() < VOICE_TEXTS) => {
+                match part {
+                    // A text cannot begin with a space or a bracket alone.
+                    Some(Some(text)) if open.is_some() || text.chars().any(char::is_alphanumeric) => {
+                        if ws.is_none() {
+                            ws = Some(connect(url, "soniox", key).await?);
+                        }
+                        let socket = ws.as_mut().unwrap();
+                        if open.is_none() {
+                            opened += 1;
+                            let id = format!("vrclt-{opened}");
+                            socket.send(message(json!({
+                                "model": c.s("/soniox/tts_model"), "language": target(c, "soniox", l.inbound),
+                                "voice": c.s("/soniox/voice"), "audio_format": "pcm_s16le",
+                                "sample_rate": 24000, "stream_id": id
+                            })))
+                            .await?;
+                            if spoken.is_empty() {
+                                heard = Instant::now();
+                            }
+                            spoken.push_back(Spoken { id: id.clone(), audio: Vec::new(), ended: false, done: false });
+                            open = Some((id, String::new(), Instant::now()));
+                        }
+                        let (id, said, end) = open.as_mut().unwrap();
+                        socket.send(message(json!({"stream_id": id, "text": text, "text_end": false}))).await?;
+                        said.push_str(&text);
+                        sent = Instant::now();
+                        *end = sent + if ends_clause(said) { CLAUSE_HOLD } else { OPEN_TEXT_LIMIT };
+                        false
+                    }
+                    Some(Some(_)) => false,
+                    Some(None) => true,
+                    None => {
+                        input = false;
+                        true
+                    }
+                }
+            }
+            _ = tokio::time::sleep_until(wake.into()) => {
+                if open.is_none() {
+                    ensure!(spoken.is_empty(), "Soniox TTS stopped answering");
+                    if let Some(socket) = &mut ws
+                        && socket.send(message(json!({"keep_alive": true}))).await.is_err()
+                    {
+                        ws = None;
+                    }
+                    sent = Instant::now();
+                }
+                open.is_some()
+            }
+            entry = async {
+                match &mut ws {
+                    Some(socket) => socket.next().await,
                     None => std::future::pending().await,
                 }
-            };
-            tokio::select! {
-                biased;
-                part = rx.recv() => match part {
-                    Some(Some(text)) => break text,
-                    Some(None) => {}
-                    None => return Ok(()),
-                },
-                closed = closed => if closed {
-                    standby = connect(url, "soniox", key).await.ok();
-                },
-                // The service closes a connection that stays silent for about 40 seconds.
-                _ = tokio::time::sleep(Duration::from_secs(20)) => if let Some(ws) = &mut standby
-                    && ws.send(message(json!({"keep_alive": true}))).await.is_err()
-                {
-                    standby = None;
-                },
+            } => {
+                match entry {
+                    Some(Ok(m)) if !m.is_close() => {
+                        if let Some(v) = event(m)? {
+                            check_event(&v)?;
+                            heard = Instant::now();
+                            if let Some(text) = spoken.iter_mut().find(|text| v["stream_id"] == text.id) {
+                                if let Some(audio) = v["audio"].as_str() {
+                                    text.audio.extend(STANDARD.decode(audio)?);
+                                }
+                                text.ended |= v["audio_end"] == true;
+                                if v["terminated"] == true {
+                                    ensure!(text.ended, "Incomplete Soniox audio");
+                                    text.done = true;
+                                }
+                            }
+                            // Audio of a later text waits until the earlier ones are complete.
+                            while let Some(first) = spoken.front_mut() {
+                                let aligned = first.audio.len() & !1;
+                                l.play(&first.audio[..aligned]);
+                                first.audio.drain(..aligned);
+                                if !first.done {
+                                    break;
+                                }
+                                ensure!(first.audio.is_empty(), "Incomplete Soniox audio");
+                                spoken.pop_front();
+                            }
+                        }
+                    }
+                    _ if spoken.is_empty() => {
+                        ws = connect(url, "soniox", key).await.ok();
+                        sent = Instant::now();
+                    }
+                    _ => bail!("Soniox TTS disconnected"),
+                }
+                false
             }
         };
-        let mut ws = match standby.take() {
-            Some(ws) => ws,
-            None => connect(url, "soniox", key).await?,
-        };
-        let utterance = async {
-            let (mut sink, mut source) = (&mut ws).split();
-            let id = "vrclt";
-            sink.send(message(json!({
-                "model": c.s("/soniox/tts_model"), "language": target(c, "soniox", l.inbound),
-                "voice": c.s("/soniox/voice"), "audio_format": "pcm_s16le",
-                "sample_rate": 24000, "stream_id": id
-            })))
-            .await?;
-            let sender = async {
-                let mut part = Some(first);
-                loop {
-                    let end = part.is_none();
-                    sink.send(message(json!({
-                        "stream_id": id, "text": part.take().unwrap_or_default(), "text_end": end
-                    })))
-                    .await?;
-                    if end {
-                        break;
-                    }
-                    part = rx.recv().await.flatten();
-                }
-                Ok::<_, anyhow::Error>(())
-            };
-            let receiver = async {
-                let mut carry = Vec::new();
-                let mut ended = false;
-                while let Some(m) = source.next().await {
-                    let Some(v) = event(m?)? else { continue };
-                    check_event(&v)?;
-                    if v["stream_id"] != id {
-                        continue;
-                    }
-                    if let Some(audio) = v["audio"].as_str() {
-                        carry.extend(STANDARD.decode(audio)?);
-                        let aligned = carry.len() & !1;
-                        l.play(&carry[..aligned]);
-                        carry.drain(..aligned);
-                    }
-                    ended |= v["audio_end"] == true;
-                    if v["terminated"] == true {
-                        ensure!(ended && carry.is_empty(), "Incomplete Soniox audio");
-                        return Ok(());
-                    }
-                }
-                bail!("Soniox TTS disconnected")
-            };
-            tokio::try_join!(sender, receiver)?;
-            Ok::<_, anyhow::Error>(())
-        };
-        timeout(Duration::from_secs(90), utterance).await??;
-        standby = Some(ws);
+        if end_text
+            && let Some((id, ..)) = open.take()
+            && let Some(socket) = &mut ws
+        {
+            socket
+                .send(message(
+                    json!({"stream_id": id, "text": "", "text_end": true}),
+                ))
+                .await?;
+            sent = Instant::now();
+        }
     }
+    Ok(())
 }
 #[cfg(test)]
 mod tests {
@@ -1167,32 +1233,39 @@ mod tests {
         }
     }
     #[tokio::test]
-    async fn soniox_speech_reuses_one_connection_and_drains_odd_sized_audio_packets() {
+    async fn soniox_speech_reuses_one_connection_and_plays_sentences_in_the_order_spoken() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
         let server = tokio::spawn(async move {
-            // Only one connection is ever accepted: a second sentence that reconnected
-            // would wait here until the test times out.
+            // Only one connection is ever accepted: a sentence that reconnected would
+            // wait here until the test times out.
             let (s, _) = listener.accept().await.unwrap();
             let mut ws = tokio_tungstenite::accept_async(s).await.unwrap();
-            for _sentence in 0..2 {
-                for _ in 0..3 {
-                    assert!(ws.next().await.unwrap().is_ok());
+            let mut ended = Vec::new();
+            while ended.len() < 2 {
+                let v = event(ws.next().await.unwrap().unwrap()).unwrap().unwrap();
+                if v["text_end"] == true {
+                    ended.push(text(&v, "stream_id").to_owned());
                 }
+            }
+            assert_eq!(ended, ["vrclt-1", "vrclt-2"]);
+            // The second sentence is answered first, in packets of odd sizes.
+            for (id, bytes) in [(&ended[1], [3, 4]), (&ended[0], [1, 2])] {
                 for v in [
-                    json!({"stream_id":"vrclt","audio":"AQ=="}),
-                    json!({"stream_id":"vrclt","audio":"Ag==","audio_end":true}),
-                    json!({"stream_id":"vrclt","terminated":true}),
+                    json!({"stream_id":id,"audio":STANDARD.encode([bytes[0]])}),
+                    json!({"stream_id":id,"audio":STANDARD.encode([bytes[1]]),"audio_end":true}),
+                    json!({"stream_id":id,"terminated":true}),
                 ] {
                     ws.send(message(v)).await.unwrap();
                 }
             }
+            while ws.next().await.is_some_and(|m| m.is_ok()) {}
         });
         let lane = Lane::new(false, 16000, true, Default::default(), None);
         let (tx, rx) = mpsc::channel(8);
-        for sentence in ["hello", "again"] {
-            tx.send(Some(sentence.into())).await.unwrap();
-            tx.send(None).await.unwrap();
+        // "Oh." could be spoken on its own, but the rest of its sentence is right behind it.
+        for part in [Some("Oh."), Some(" really?"), None, Some("again"), None] {
+            tx.send(part.map(String::from)).await.unwrap();
         }
         drop(tx);
         timeout(
@@ -1203,7 +1276,61 @@ mod tests {
         .unwrap()
         .unwrap();
         server.await.unwrap();
-        assert_eq!(lane.tts.drain(), [1, 2, 1, 2]);
+        assert_eq!(lane.tts.drain(), [1, 2, 3, 4]);
+    }
+    #[tokio::test]
+    async fn soniox_speaks_a_clause_while_its_sentence_goes_on() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        // Answers each text once it has ended, and returns the texts it was given.
+        let server = tokio::spawn(async move {
+            let (s, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(s).await.unwrap();
+            let (mut texts, mut writing) = (Vec::new(), String::new());
+            while let Some(Ok(m)) = ws.next().await {
+                let Ok(Some(v)) = event(m) else { continue };
+                writing.push_str(text(&v, "text"));
+                if v["text_end"] == true {
+                    texts.push(std::mem::take(&mut writing));
+                    let (id, n) = (&v["stream_id"], texts.len() as u8);
+                    for v in [
+                        json!({"stream_id":id,"audio":STANDARD.encode([n, n]),"audio_end":true}),
+                        json!({"stream_id":id,"terminated":true}),
+                    ] {
+                        ws.send(message(v)).await.unwrap();
+                    }
+                }
+            }
+            texts
+        });
+        let lane = Lane::new(false, 16000, true, Default::default(), None);
+        let (tx, rx) = mpsc::channel(8);
+        let cfg = Config::default();
+        let voice = speech(&cfg, &lane, "fixture", rx, &url);
+        let talk = async {
+            // A space alone does not start a text, and the clause is heard although
+            // the sentence has not ended.
+            for part in [" ", "It is quiet,"] {
+                tx.send(Some(part.into())).await.unwrap();
+            }
+            while lane.tts.drain() != [1, 1] {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            for part in [Some(" could you"), Some(" repeat that?"), None] {
+                tx.send(part.map(String::from)).await.unwrap();
+            }
+            drop(tx);
+        };
+        let (voice, ()) = timeout(Duration::from_secs(5), async { tokio::join!(voice, talk) })
+            .await
+            .unwrap();
+        voice.unwrap();
+        assert_eq!(lane.tts.drain(), [2, 2]);
+        assert_eq!(
+            server.await.unwrap(),
+            ["It is quiet,", " could you repeat that?"]
+        );
+        assert!(ends_clause("そうですね。」 ") && ends_clause("네,") && !ends_clause("3.5"));
     }
     #[tokio::test]
     async fn gemini_keeps_feeding_silence_while_the_translation_is_still_arriving() {
@@ -1424,6 +1551,12 @@ mod tests {
         assert_eq!(quick["max_endpoint_delay_ms"], 1500);
         c.data["soniox"]["region"] = "moon".into();
         assert_eq!(c.soniox_host("api"), "api.soniox.com");
+        // Soniox's answer to a key from another region's project stops the session.
+        let refused = check_event(
+            &json!({"error_code":401,"error_type":"unauthenticated","error_message":"Incorrect API key provided. You can get an API key at https://console.soniox.com"}),
+        );
+        assert!(key_rejected(&refused.unwrap_err().to_string()));
+        assert!(!key_rejected("Connection reset without closing handshake"));
         c.data["soniox"]["quick_endpoints"] = false.into();
         let gemini = setup(&c, "gemini", false, true).unwrap();
         assert_eq!(gemini["setup"]["model"], "models/gemini-4-live-translate");
@@ -1610,18 +1743,20 @@ mod tests {
         let session = tokio::spawn(supervise(cfg, lane.clone(), true));
         for sentence in 1..=var("VRCLT_LIVE_SENTENCES", "1").parse::<u32>()? {
             let start = Instant::now();
-            for (i, frame) in pcm.chunks(rate * 32 / 1000).enumerate() {
-                *lane.last_voice.lock() = Some(Instant::now());
-                lane.input.push(frame);
-                lane.wake.notify_one();
-                let next = start + Duration::from_millis(16) * (i as u32 + 1);
-                tokio::time::sleep_until(next.into()).await;
-            }
-            let spoken = Instant::now();
-            let at = |t: Instant| t.duration_since(spoken).as_secs_f64();
-            let (mut shown, mut first_voice, mut last_voice) = (String::new(), None, None);
-            while spoken.elapsed() < listen {
-                tokio::time::sleep(Duration::from_millis(20)).await;
+            let frames = pcm.chunks(rate * 32 / 1000);
+            let spoken = start + Duration::from_millis(16) * frames.len() as u32;
+            // Seconds after the speech ended; negative while it is still being spoken.
+            let at = |t: Instant| {
+                t.checked_duration_since(spoken).map_or_else(
+                    || -spoken.duration_since(t).as_secs_f64(),
+                    |d| d.as_secs_f64(),
+                )
+            };
+            let (mut shown, mut first_voice) = (String::new(), None);
+            // The translated voice plays at its own pace from the moment it arrives.
+            let (mut played_until, mut waited) = (None::<Instant>, Duration::ZERO);
+            let mut observe = || {
+                let now = Instant::now();
                 let t = lane.captions.lock();
                 let rows = t.history.iter().map(|r| &r.caption);
                 let text: String = rows
@@ -1630,22 +1765,39 @@ mod tests {
                     .collect();
                 drop(t);
                 if text != shown {
-                    println!("sentence {sentence} {:+.2}s: {text}", at(Instant::now()));
+                    println!("sentence {sentence} {:+.2}s: {text}", at(now));
                     shown = text;
                 }
                 let audio = lane.tts.drain();
-                let samples = audio
-                    .chunks_exact(2)
-                    .map(|b| i16::from_le_bytes([b[0], b[1]]));
-                if samples.map(|v| v.unsigned_abs()).max() > Some(400) {
-                    first_voice.get_or_insert(Instant::now());
-                    last_voice = Some(Instant::now());
+                if audio.is_empty() {
+                    return;
                 }
+                first_voice.get_or_insert(now);
+                if let Some(end) = played_until
+                    && now > end
+                {
+                    waited += now - end;
+                }
+                let from = played_until.filter(|&end| end > now).unwrap_or(now);
+                played_until = Some(from + Duration::from_secs_f64(audio.len() as f64 / 48000.));
+            };
+            for (i, frame) in frames.enumerate() {
+                *lane.last_voice.lock() = Some(Instant::now());
+                lane.input.push(frame);
+                lane.wake.notify_one();
+                observe();
+                let next = start + Duration::from_millis(16) * (i as u32 + 1);
+                tokio::time::sleep_until(next.into()).await;
+            }
+            while spoken.elapsed() < listen {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                observe();
             }
             println!(
-                "sentence {sentence}: translated voice from {:+.2?}s to {:+.2?}s after the speech ended",
+                "sentence {sentence}: translated voice plays from {:+.2?}s to {:+.2?}s after the speech ended, with {:.2}s of waiting in between",
                 first_voice.map(at),
-                last_voice.map(at)
+                played_until.map(at),
+                waited.as_secs_f64()
             );
         }
         session.abort();
