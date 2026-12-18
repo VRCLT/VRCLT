@@ -21,7 +21,7 @@ nvidia:
 tts:
   provider: auto              # auto | voicekit | nvidia_magpie
                               # auto uses Voice Kit for ru/en/zh/ja/ko/de/es/fr/it;
-                              # NVIDIA Magpie handles supported extra languages when available
+                              # Magpie handles extra languages and can be a TTS error fallback
 
 translation:
   provider: nvidia            # nvidia | mymemory
