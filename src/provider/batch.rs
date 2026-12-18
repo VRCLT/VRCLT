@@ -437,6 +437,10 @@ async fn process_utterance(
         local_argos,
     ).await?;
     ensure!(!translated.trim().is_empty(), "Сервис перевода вернул пустой результат");
+    ensure!(
+        normalized_text(&original) != normalized_text(translated.trim()),
+        "Перевод совпал с оригиналом; оригинальная фраза не будет показана или озвучена как перевод"
+    );
 
     lane.language_fragment(true, &original, "", &source_language);
     lane.language_fragment(false, translated.trim(), "", &source_language);
@@ -820,6 +824,13 @@ fn language_code(language: &str) -> String {
     }
 }
 
+fn normalized_text(text: &str) -> String {
+    text.chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 fn same_language(source: &str, target: &str) -> bool {
     let canonical = |language: &str| {
         let value = language.trim().to_ascii_lowercase();
@@ -989,6 +1000,12 @@ fn wav_to_pcm24k(wav: &[u8]) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchanged_translation_is_suppressed_even_when_language_detection_is_unknown() {
+        assert_eq!(normalized_text("Hello, WORLD!"), normalized_text("hello world"));
+        assert_ne!(normalized_text("Hello"), normalized_text("Привет"));
+    }
 
     #[test]
     fn same_language_is_skipped_for_codes_and_detected_language_names() {
