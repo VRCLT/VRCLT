@@ -876,7 +876,7 @@ impl Studio {
         match translator.as_str() {
             "gigachat" => {
                 self.key_editor(ui, "gigachat");
-                hint(ui, "Freemium: до 50 млн токенов в год для Ultra, один запрос одновременно. Только личное использование.");
+                hint(ui, "Freemium: до 50 млн токенов в год для Ultra, один поток. Нужен корневой сертификат Минцифры.");
             }
             "gigachat_fallback" => {
                 self.key_editor(ui, "gigachat");
@@ -934,6 +934,10 @@ impl Studio {
             ui.horizontal(|ui| {
                 ui.label(bold(title, 15.));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if provider == "gigachat" {
+                        ui.hyperlink_to("Сертификат ↗", "https://developers.sber.ru/docs/ru/gigachat/certificates");
+                        ui.separator();
+                    }
                     ui.hyperlink_to("Получить ↗", url);
                 });
             });
