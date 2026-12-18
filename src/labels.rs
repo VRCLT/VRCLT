@@ -43,7 +43,7 @@ impl Lang {
     pub fn auto_mic(self) -> &'static str { self.t("Автовыбор микрофона", "Automatic microphone", "", "") }
     pub fn default_device(self) -> &'static str { self.t("По умолчанию", "System default", "", "") }
 }
-fn russian(en: &str) -> Option<&'static str> {
+fn russian<'a>(en: &'a str) -> Option<&'a str> {
     Some(match en {
         "Another app" => "Другое приложение",
         "API keys" => "Ключи API",
