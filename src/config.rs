@@ -243,10 +243,6 @@ impl Config {
         }
     }
     pub fn engine(&self, _inbound: bool) -> &str { "voicekit" }
-    /// The free phrase-based pipeline does not assign persistent speaker identities.
-    pub fn speaker_ids(&self, _engine: &str) -> bool {
-        false
-    }
     pub fn rhvoice_tts_supports(language: &str) -> bool {
         let normalized = language.trim().to_ascii_lowercase().replace('_', "-");
         if normalized == "pt-pt" {
