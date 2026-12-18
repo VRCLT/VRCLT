@@ -91,8 +91,16 @@ impl Studio {
         }
         let lang = cfg.lang(&platform::locale());
         apply_scripts(ctx, Scripts::of(&cfg, lang));
-        let first =
-            !path.exists() || (!cfg.b("/meta/setup_done") && cfg.key(cfg.engine(false)).is_empty());
+        let any_active = cfg.translation_active(false) || cfg.translation_active(true);
+        let needs_voicekit = any_active && (
+            cfg.s("/stt/provider") != "vosk"
+                || (cfg.b("/outbound/voice_output") && !cfg.b("/outbound/text_only") && cfg.s("/tts/provider") == "voicekit")
+                || (cfg.b("/inbound/play_audio") && cfg.s("/tts/provider") == "voicekit")
+        );
+        let needs_gigachat = any_active && cfg.s("/translation/provider") == "gigachat";
+        let missing_cloud_key = (needs_voicekit && cfg.key("voicekit").is_empty())
+            || (needs_gigachat && cfg.key("gigachat").is_empty());
+        let first = !path.exists() || (!cfg.b("/meta/setup_done") && missing_cloud_key);
         let (tx, events) = mpsc::channel();
         let (notify, paint) = (tx.clone(), ctx.clone());
         TrayIconEvent::set_event_handler(Some(move |e| {
