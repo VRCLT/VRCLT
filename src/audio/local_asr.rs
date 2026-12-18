@@ -1,8 +1,8 @@
 //! Optional offline speech recognition using the small Vosk desktop models.
 use anyhow::{Context, Result, bail, ensure};
 use libloading::Library;
-use serde_json::Value;
 use parking_lot::Mutex;
+use serde_json::Value;
 use std::{
     collections::HashMap,
     ffi::{CStr, CString, c_char, c_int, c_void},
@@ -117,25 +117,25 @@ impl LocalAsr {
             .context("Путь к модели содержит недопустимый нулевой байт")?;
 
         let api = unsafe {
-            let library = Library::new(&dll).context("Не удалось загрузить libvosk.dll")?;
+            let library = Library::new(&dll).context("Не удалось загрузить библиотеку libvosk.dll")?;
             let model_new: ModelNew = *library
                 .get::<ModelNew>(b"vosk_model_new\0")
-                .context("В libvosk.dll нет vosk_model_new")?;
+                .context("В libvosk.dll отсутствует vosk_model_new")?;
             let model_free: ModelFree = *library
                 .get::<ModelFree>(b"vosk_model_free\0")
-                .context("В libvosk.dll нет vosk_model_free")?;
+                .context("В libvosk.dll отсутствует vosk_model_free")?;
             let recognizer_new: RecognizerNew = *library
                 .get::<RecognizerNew>(b"vosk_recognizer_new\0")
-                .context("В libvosk.dll нет vosk_recognizer_new")?;
+                .context("В libvosk.dll отсутствует vosk_recognizer_new")?;
             let recognizer_free: RecognizerFree = *library
                 .get::<RecognizerFree>(b"vosk_recognizer_free\0")
-                .context("В libvosk.dll нет vosk_recognizer_free")?;
+                .context("В libvosk.dll отсутствует vosk_recognizer_free")?;
             let accept_waveform: AcceptWaveform = *library
                 .get::<AcceptWaveform>(b"vosk_recognizer_accept_waveform\0")
-                .context("В libvosk.dll нет vosk_recognizer_accept_waveform")?;
+                .context("В libvosk.dll отсутствует vosk_recognizer_accept_waveform")?;
             let final_result: FinalResult = *library
                 .get::<FinalResult>(b"vosk_recognizer_final_result\0")
-                .context("В libvosk.dll нет vosk_recognizer_final_result")?;
+                .context("В libvosk.dll отсутствует vosk_recognizer_final_result")?;
 
             let model_ptr = model_new(model_path.as_ptr());
             ensure!(!model_ptr.is_null(), "Vosk не смог загрузить локальную модель");
@@ -191,7 +191,7 @@ static INSTALL_LOCK: OnceLock<AsyncMutex<()>> = OnceLock::new();
 fn data_root() -> Result<PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
-        .context("Windows не вернул LOCALAPPDATA")?;
+        .context("Windows не предоставил LOCALAPPDATA")?;
     Ok(base.join("vrclt").join("models").join("vosk"))
 }
 
@@ -235,13 +235,13 @@ fn extract_zip(bytes: &[u8], destination: &Path, max_unpacked: u64) -> Result<()
             fs::create_dir_all(&path)?;
             continue;
         }
-        ensure!(entry.size() <= remaining, "Распакованный архив Vosk слишком велик");
+        ensure!(entry.size() <= remaining, "Распакованный архив Vosk превышает допустимый размер");
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
         let mut file = fs::File::create(path)?;
         let written = std::io::copy(&mut entry.by_ref().take(remaining + 1), &mut file)?;
-        ensure!(written <= remaining, "Распакованный архив Vosk слишком велик");
+        ensure!(written <= remaining, "Распакованный архив Vosk превышает допустимый размер");
         remaining -= written;
     }
     Ok(())
@@ -272,11 +272,11 @@ fn add_dll_directory(path: &Path) -> Result<()> {
     use windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW;
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let ok = unsafe { SetDllDirectoryW(wide.as_ptr()) };
-    ensure!(ok != 0, "Windows не смог добавить каталог библиотек Vosk");
+    ensure!(ok != 0, "Не удалось добавить каталог библиотек Vosk");
     Ok(())
 }
 
 #[cfg(not(windows))]
 fn add_dll_directory(_path: &Path) -> Result<()> {
-    bail!("Локальный Vosk сейчас поддерживается только в Windows-сборке")
+    bail!("Локальный Vosk поддерживается только в Windows-сборке")
 }
