@@ -1365,7 +1365,7 @@ impl Studio {
                 .selected_text(named(lang_name_for(&current, l)))
                 .show_ui(ui, |ui| {
                     for code in ["ko", "en", "ja", "zh-Hans", "zh-Hant"] {
-                        ui.selectable_value(&mut current, code.into(), named(lang_name(code)));
+                        ui.selectable_value(&mut current, code.into(), named(lang_name_for(code, l)));
                     }
                     ui.separator();
                     for &(code, _) in LANGUAGES {
