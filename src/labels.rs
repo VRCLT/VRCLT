@@ -260,6 +260,12 @@ pub fn engine_name(p: &str) -> &'static str {
 pub fn or<'a>(s: &'a str, empty: &'a str) -> &'a str {
     if s.is_empty() { empty } else { s }
 }
+pub fn interface_lang_name(s: &str) -> &'static str {
+    match s {
+        "en" => "English",
+        _ => "Русский",
+    }
+}
 pub fn lang_name(s: &str) -> &str {
     match s {
         "ru" => "Русский",
