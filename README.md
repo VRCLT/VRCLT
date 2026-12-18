@@ -47,6 +47,7 @@ Live translation for VRChat and Discord on Windows. Speak into your microphone, 
 The default chain is **Voice Kit STT → NVIDIA NIM translation → Voice Kit TTS**. You can choose MyMemory without a key or select NVIDIA with MyMemory as an automatic fallback. Voice Kit's free plan does not include streaming, so the app waits for a pause and sends each spoken phrase as a short audio file. Expect more latency than the old realtime engines.
 
 Voice Kit lists TTS languages "ru", "en", "zh", "ja", "ko", "de", "es", "fr" and "it". Translation/captions can cover more languages, but voice output may not be available for every target language.
+
 ## Quick start
 
 1. Close the previous version and run the Windows x64 EXE. The ZIP contains the same executable at `vrclt/vrclt.exe`. Both read your existing settings and keys from `%LOCALAPPDATA%\vrclt\config.yaml`.
