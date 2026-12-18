@@ -138,10 +138,9 @@ impl Config {
             cfg.data["inbound"]["target_language"] = inbound_target.into();
 
             if let Some(root) = cfg.data.as_object_mut() {
-                for key in ["nvidia", "api_key", "qwen", "openai", "soniox", "model"] {
+                for key in ["provider", "nvidia", "api_key", "qwen", "openai", "soniox", "model"] {
                     root.remove(key);
                 }
-                root.remove("model");
             }
             if let Some(inbound) = cfg.data["inbound"].as_object_mut() {
                 inbound.remove("provider");
