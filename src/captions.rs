@@ -353,16 +353,16 @@ mod tests {
             text: "안녕".into(),
             ..Default::default()
         };
-        let job = Row::new(&c, Lang::Ko, true, false, false).inline(24.);
+        let job = Row::new(&c, Lang::Ru, true, false, false).inline(24.);
         assert_eq!(job.text, "hello\n안녕");
         assert!(job.sections[0].format.font_id.size < job.sections[1].format.font_id.size);
         assert_eq!(
-            Row::new(&c, Lang::Ko, false, false, false).inline(24.).text,
+            Row::new(&c, Lang::Ru, false, false, false).inline(24.).text,
             "안녕"
         );
         c.text.clear();
         assert_eq!(
-            Row::new(&c, Lang::Ko, true, false, false).inline(24.).text,
+            Row::new(&c, Lang::Ru, true, false, false).inline(24.).text,
             "hello"
         );
     }
@@ -379,7 +379,7 @@ mod tests {
             lane.finish();
         }
         lane.fragment(false, "말하는 중", "2");
-        let rows = recent(&lane, Lang::Ko, 3, 7., false);
+        let rows = recent(&lane, Lang::Ru, 3, 7., false);
         assert_eq!(
             rows.iter()
                 .map(|r| (&*r.label, &*r.body, r.partial))
@@ -403,7 +403,7 @@ mod tests {
                 text: "번역문".into(),
                 ..Default::default()
             },
-            Lang::Ko,
+            Lang::Ru,
             false,
             false,
             false,
@@ -421,7 +421,7 @@ mod tests {
             ..Default::default()
         };
         let families = |c: &Caption| -> Vec<String> {
-            Row::new(c, Lang::Ko, true, false, false)
+            Row::new(c, Lang::Ru, true, false, false)
                 .inline(24.)
                 .sections
                 .iter()
@@ -443,7 +443,7 @@ mod tests {
         // Drawing Chinese rows works with and without the system font loaded.
         let rows = [Row::new(
             &caption("", "听得很清楚。"),
-            Lang::Zh,
+            Lang::Ru,
             false,
             false,
             false,
