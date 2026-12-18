@@ -460,7 +460,11 @@ async fn synthesize(
     language: &str,
 ) -> Result<Vec<u8>> {
     match cfg.s("/tts/provider") {
-        "rhvoice" => synthesize_rhvoice(text, language).await,
+        "rhvoice" if rhvoice_supports(language) => synthesize_rhvoice(text, language).await,
+        "rhvoice" if Config::voicekit_tts_supports(language) && !voicekit_key.is_empty() => {
+            synthesize_voicekit(client, cfg, voicekit_key, text, language).await
+        }
+        "rhvoice" => Ok(Vec::new()),
         _ => synthesize_voicekit(client, cfg, voicekit_key, text, language).await,
     }
 }
@@ -494,6 +498,10 @@ async fn synthesize_voicekit(
     let audio = response_bytes(response, "Voice Kit TTS").await?;
     wav_to_pcm24k(&audio)
 }
+fn rhvoice_supports(language: &str) -> bool {
+    matches!(language_code(language).as_str(), "ru" | "en" | "pt" | "uk" | "pl" | "ka" | "tt" | "ky")
+}
+
 async fn synthesize_rhvoice(text: &str, language: &str) -> Result<Vec<u8>> {
     let locale = match language_code(language).as_str() {
         "ru" => "ru",
