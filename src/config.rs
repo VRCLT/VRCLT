@@ -111,6 +111,19 @@ impl Config {
                 cfg.data["inbound"]["provider"] = "".into();
             }
         }
+        if version < 2 {
+            // Previous streaming defaults retained up to 2.5 seconds after speech.
+            // Phrase-based uploads need a shorter tail; preserve explicit user tuning.
+            if (cfg.n("/audio/voice_hangover_sec", 2.5) - 2.5).abs() < f64::EPSILON {
+                cfg.data["audio"]["voice_hangover_sec"] = 0.8.into();
+            }
+            // Remove legacy credentials and provider-specific model settings after migration.
+            if let Some(root) = cfg.data.as_object_mut() {
+                for key in ["api_key", "model", "qwen", "openai", "soniox"] {
+                    root.remove(key);
+                }
+            }
+        }
         cfg.data["config_version"] = 2.into();
         if let Some(lines) = cfg.data["outbound"]["glossary"].as_array() {
             let terms = lines
