@@ -384,6 +384,7 @@ async fn process_utterance(
                 .unwrap_or_default()
                 .trim()
                 .to_owned();
+            ensure!(!original.is_empty(), "Voice Kit вернул пустую расшифровку");
             let source_language = first_string(
                 &transcription,
                 &["language", "language_code", "source_language", "detected_language"],
