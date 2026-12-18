@@ -168,9 +168,9 @@ fn device(dir: Direction, want: &str) -> Result<Device> {
         return Ok(d);
     }
     if automatic {
-        bail!("No microphone available");
+        bail!("Микрофон не найден");
     }
-    bail!("Audio device unavailable: {want}")
+    bail!("Аудиоустройство недоступно: {want}")
 }
 fn init(client: &mut AudioClient, dir: Direction, rate: usize) -> Result<()> {
     init_format(
@@ -364,7 +364,7 @@ pub fn capture(
             Err(_) if cfg.b("/inbound/allow_system_audio") => {
                 device(Direction::Render, "")?.get_iaudioclient()?
             }
-            Err(e) => return Err(e).context("Per-application audio capture"),
+            Err(e) => return Err(e).context("Захват звука выбранного приложения"),
         }
     } else {
         device(Direction::Capture, cfg.s("/outbound/mic_device"))?.get_iaudioclient()?
@@ -682,7 +682,7 @@ mod tests {
         let env = devices()?;
         let name = env
             .passthrough_output("unrelated saved output")
-            .context("No active VB-CABLE pair")?;
+            .context("Не найдена активная пара VB-CABLE")?;
         let _com = ComApartment::open()?;
         let endpoint = device(Direction::Render, name)?;
         anyhow::ensure!(vb_cable_endpoint(&endpoint, &endpoint.get_friendlyname()?));
@@ -701,7 +701,7 @@ mod tests {
             let drained = queue.samples.lock().is_empty();
             queue.close();
             worker.join().unwrap()?;
-            anyhow::ensure!(drained, "VB-CABLE did not consume the audio");
+            anyhow::ensure!(drained, "VB-CABLE не принял аудиоданные");
             Ok(())
         })
     }
