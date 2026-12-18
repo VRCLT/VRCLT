@@ -458,12 +458,8 @@ impl Studio {
             self.route(i, ctx);
         }
     }
-    fn toggle_filter_option(&mut self, inbound: bool, model: bool) {
-        let path = if model {
-            Config::nemotron_path(inbound)
-        } else {
-            Config::speech_filter_path(inbound)
-        };
+    fn toggle_filter_option(&mut self, inbound: bool) {
+        let path = Config::speech_filter_path(inbound);
         let mut cfg = self.cfg.clone();
         let enabled = !cfg.b(path);
         *cfg.data.pointer_mut(path).unwrap() = enabled.into();
@@ -472,12 +468,7 @@ impl Studio {
                 *draft = enabled.into();
             }
             if let Some(route) = &self.routes[usize::from(inbound)] {
-                let option = if model {
-                    &route.lane.nemotron
-                } else {
-                    &route.lane.speech_filter
-                };
-                option.store(enabled, std::sync::atomic::Ordering::Relaxed);
+                route.lane.speech_filter.store(enabled, std::sync::atomic::Ordering::Relaxed);
             }
             self.update_vr();
         }
@@ -1370,12 +1361,9 @@ impl Studio {
         let mut filter_on = self.cfg.b(Config::speech_filter_path(inbound));
         ui.horizontal_wrapped(|ui| {
             if ui.checkbox(&mut filter_on, l.speech_filter()).changed() {
-                self.toggle_filter_option(inbound, false);
+                self.toggle_filter_option(inbound);
             }
-            let mut gpu = self.cfg.b(Config::nemotron_path(inbound));
-            if filter_model_choice(ui, (inbound, "live"), &mut gpu, filter_on, l) {
-                self.toggle_filter_option(inbound, true);
-            }
+
         });
         if !inbound && self.cfg.s("/app/mode") == "vrchat" {
             if let Some(text) = send_mode_control(ui, l, self.cable(), &self.cfg) {
@@ -1461,12 +1449,6 @@ impl Studio {
             .as_ref()
             .map_or(0, |l| l.level.load(std::sync::atomic::Ordering::Relaxed));
         meter(ui, level, inbound);
-        if let Some(lane) = &lane {
-            let msg = lane.gpu_filter.lock().description(l);
-            if !msg.is_empty() {
-                ui.small(msg);
-            }
-        }
         let phase = lane.as_ref().map_or(Phase::Stopped, |lane| {
             let cap = *lane.capture.lock();
             if cap == Phase::Listening {
@@ -1588,15 +1570,7 @@ impl Studio {
         *self.draft.data.pointer_mut(path).unwrap() = value.into();
     }
     fn filter_form(&mut self, ui: &mut Ui, inbound: bool) {
-        let l = self.lang;
-        self.check(ui, Config::speech_filter_path(inbound), l.speech_filter());
-        let path = Config::nemotron_path(inbound);
-        let mut gpu = self.draft.b(path);
-        let id = (["false", "true"][usize::from(inbound)], "setup");
-        let enabled = self.draft.b(Config::speech_filter_path(inbound));
-        if filter_model_choice(ui, id, &mut gpu, enabled, l) {
-            *self.draft.data.pointer_mut(path).unwrap() = gpu.into();
-        }
+        self.check(ui, Config::speech_filter_path(inbound), self.lang.speech_filter());
     }
     fn toggle_lane(&mut self, i: usize, ctx: &Context) {
         let path = Config::switch_path(i == 1);
@@ -1668,36 +1642,6 @@ fn send_mode_control(ui: &mut Ui, l: Lang, cable: Cable, cfg: &Config) -> Option
         }
     });
     choice
-}
-fn filter_model_choice(
-    ui: &mut Ui,
-    id: impl std::hash::Hash,
-    gpu: &mut bool,
-    enabled: bool,
-    l: Lang,
-) -> bool {
-    let previous = *gpu;
-    ui.add_enabled_ui(enabled, |ui| {
-        ComboBox::from_id_salt(id)
-            .selected_text(if !enabled {
-                l.original_audio()
-            } else if *gpu {
-                "Nemotron RE-USE (GPU)"
-            } else {
-                "DeepFilterNet3 (CPU)"
-            })
-            .show_ui(ui, |ui| {
-                ui.selectable_value(gpu, false, "DeepFilterNet3 (CPU)");
-                ui.selectable_value(gpu, true, "NVIDIA Nemotron RE-USE (GPU)");
-                ui.small(l.t(
-                    "처음에 약 68 MiB 다운로드. 음성은 0.7~1초 뒤에 전달됩니다.",
-                    "First use downloads 68 MiB. Audio is delayed by 0.7 to 1 second.",
-                    "初回に約68 MiBを取得。音声は0.7〜1秒遅れます。",
-                    "首次下载约 68 MiB，音频延迟 0.7 至 1 秒。",
-                ));
-            });
-    });
-    previous != *gpu
 }
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
@@ -1956,10 +1900,6 @@ impl eframe::App for Studio {
                     ScrollArea::vertical().max_height(300.).show(ui, |ui| {
                         for (name, body) in [
                             ("VRCLT", include_str!("../LICENSE")),
-                            (
-                                "Nemotron RE-USE",
-                                include_str!("../licenses/nemotron-reuse.txt"),
-                            ),
                             ("audio.cpp", include_str!("../licenses/audiocpp.txt")),
                             ("Silero VAD", include_str!("../licenses/silero-vad.txt")),
                             ("ONNX Runtime", include_str!("../licenses/onnxruntime.txt")),
