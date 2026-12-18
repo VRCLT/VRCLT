@@ -97,7 +97,6 @@ impl Studio {
         let needs_gigachat = any_active && cfg.s("/translation/provider") == "gigachat";
         let missing_cloud_key = (needs_voicekit && cfg.key("voicekit").is_empty())
             || (needs_gigachat && cfg.key("gigachat").is_empty());
-        let first = !path.exists() || (!cfg.b("/meta/setup_done") && missing_cloud_key);
         let (tx, events) = mpsc::channel();
         let (notify, paint) = (tx.clone(), ctx.clone());
         TrayIconEvent::set_event_handler(Some(move |e| {
@@ -846,11 +845,7 @@ impl Studio {
         // a selectable language (English is the default fallback).
         self.draft.data["outbound"]["source_language"] = "ru".into();
         if local_source_required {
-            if self.draft.s("/inbound/source_language").is_empty()
-                || self.draft.s("/inbound/source_language") == "auto"
-            {
-                self.draft.data["inbound"]["source_language"] = "en".into();
-            }
+            self.draft.data["inbound"]["source_language"] = "en".into();
             if stt == "vosk" {
                 hint(ui, "Локально. Модель RU/EN: 40–45 МБ на диске, около 300 МБ ОЗУ на язык.");
             } else {
