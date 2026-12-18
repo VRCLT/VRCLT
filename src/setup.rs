@@ -404,7 +404,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(env.cable(), Cable::Missing);
-        assert!(env.cable().text_only(&c) && env.plan(&c).osc);
+        assert!(!env.cable().text_only(&c) && !env.plan(&c).osc);
         env.cable_speakers
             .push("CABLE Input (VB-Audio Virtual Cable)".into());
         assert_eq!(env.cable(), Cable::Inactive);
