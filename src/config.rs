@@ -103,10 +103,8 @@ impl Config {
             if !ENGINES.contains(&cfg.s("/provider")) {
                 cfg.data["provider"] = "voicekit".into();
             }
-            if !cfg.s("/inbound/provider").is_empty()
-                && !ENGINES.contains(&cfg.s("/inbound/provider"))
-            {
-                cfg.data["inbound"]["provider"] = "".into();
+            if let Some(inbound) = cfg.data["inbound"].as_object_mut() {
+                inbound.remove("provider");
             }
         }
         if version < 2 {
