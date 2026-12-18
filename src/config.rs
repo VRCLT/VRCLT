@@ -96,7 +96,7 @@ impl Config {
         }
         // Version 3 removes every NVIDIA integration and introduces separate STT,
         // translation and TTS selectors. Older Voice Kit/MyMemory preferences survive.
-        if version < 3 {
+        if version < 4 {
             if cfg.s("/translation/provider").starts_with("nvidia") {
                 cfg.data["translation"]["provider"] = "gigachat".into();
             }
@@ -130,10 +130,13 @@ impl Config {
             cfg.data["inbound"]["target_language"] = inbound_target.into();
 
             if let Some(root) = cfg.data.as_object_mut() {
-                for key in ["nvidia", "api_key"] {
+                for key in ["nvidia", "api_key", "qwen", "openai", "soniox", "model"] {
                     root.remove(key);
                 }
                 root.remove("model");
+            }
+            if let Some(inbound) = cfg.data["inbound"].as_object_mut() {
+                inbound.remove("provider");
             }
             for section in ["outbound", "inbound"] {
                 if let Some(settings) = cfg.data[section].as_object_mut() {
@@ -144,7 +147,7 @@ impl Config {
                 translation.remove("mymemory_email");
             }
         }
-        cfg.data["config_version"] = 3.into();
+        cfg.data["config_version"] = 4.into();
         if let Some(lines) = cfg.data["outbound"]["glossary"].as_array() {
             let terms = lines
                 .iter()
@@ -289,7 +292,7 @@ mod tests {
         cfg.save(&path).unwrap();
         let saved = Config::load(&path).unwrap();
         assert_eq!(saved.data["future"]["values"][1], 2);
-        assert_eq!(saved.data["config_version"].as_u64(), Some(3));
+        assert_eq!(saved.data["config_version"].as_u64(), Some(4));
     }
 
     #[test]
