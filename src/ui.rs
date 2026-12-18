@@ -819,8 +819,8 @@ impl Studio {
         if stt == "vosk" {
             hint(ui, "Локально, без отправки аудио. Модель RU/EN скачивается один раз (~45 МБ), затем занимает около 300 МБ ОЗУ.");
             ui.horizontal(|ui| {
-                self.edit(ui, "/outbound/source_language", "Моя речь (ru/en)");
-                self.edit(ui, "/inbound/source_language", "Речь других (ru/en)");
+                self.source_language(ui, "/outbound/source_language", "Моя речь");
+                self.source_language(ui, "/inbound/source_language", "Речь других");
             });
         }
 
@@ -879,6 +879,21 @@ impl Studio {
             ui.add_space(6.);
             self.key_editor(ui, "voicekit");
         }
+    }
+
+    fn source_language(&mut self, ui: &mut Ui, path: &str, label: &str) {
+        let mut value = self.draft.s(path).to_owned();
+        ui.horizontal(|ui| {
+            ui.label(label);
+            ComboBox::from_id_salt(path)
+                .selected_text(if value == "en" { "Английский" } else { "Русский" })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut value, "ru".into(), "Русский");
+                    ui.selectable_value(&mut value, "en".into(), "Английский");
+                });
+        });
+        self.draft.data.pointer_mut(path).unwrap_or_else(|| panic!("Missing config field {path}"));
+        *self.draft.data.pointer_mut(path).unwrap() = value.into();
     }
 
     fn key_editor(&mut self, ui: &mut Ui, provider: &str) {
