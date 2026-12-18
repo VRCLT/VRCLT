@@ -841,7 +841,7 @@ impl Studio {
             } else {
                 hint(ui, "Argos требует исходный язык. Для речи игроков исходный язык по умолчанию — английский.");
             }
-            self.source_language(ui, "/inbound/source_language", "Речь игроков");
+            hint(ui, "Речь игроков: исходный язык для локального распознавания закреплён на английском.");
         }
 
         ui.add_space(6.);
@@ -899,20 +899,6 @@ impl Studio {
             ui.add_space(6.);
             self.key_editor(ui, "voicekit");
         }
-    }
-
-    fn source_language(&mut self, ui: &mut Ui, path: &str, label: &str) {
-        let mut value = self.draft.s(path).to_owned();
-        ui.horizontal(|ui| {
-            ui.label(label);
-            ComboBox::from_id_salt(path)
-                .selected_text(if value == "en" { "Английский" } else { "Русский" })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut value, "ru".into(), "Русский");
-                    ui.selectable_value(&mut value, "en".into(), "Английский");
-                });
-        });
-        *self.draft.data.pointer_mut(path).unwrap() = value.into();
     }
 
     fn key_editor(&mut self, ui: &mut Ui, provider: &str) {
@@ -1359,11 +1345,16 @@ impl Studio {
 
         });
         if !inbound {
-            self.check(
-                ui,
-                "/outbound/voice_output",
-                l.t("번역 음성 출력", "Play translated voice", "翻訳音声を再生", "播放翻译语音"),
-            );
+            let mut voice_output = self.cfg.b("/outbound/voice_output");
+            if ui
+                .checkbox(
+                    &mut voice_output,
+                    l.t("번역 음성 출력", "Play translated voice", "翻訳音声を再生", "播放翻译语音"),
+                )
+                .changed()
+            {
+                self.change_lane(0, "/outbound/voice_output", voice_output.into(), ctx);
+            }
             if self.cfg.b("/outbound/text_only") {
                 self.change_lane(0, "/outbound/text_only", false.into(), ctx);
             }
