@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    path::PathBuf,
     process::Command,
     sync::{Arc, LazyLock, atomic::{AtomicU64, Ordering}},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -19,7 +18,7 @@ const VOICE_KIT: &str = "https://ttsapi.ru";
 const MYMEMORY: &str = "https://api.mymemory.translated.net/get";
 const GIGACHAT_OAUTH: &str = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth";
 const GIGACHAT_API: &str = "https://api.giga.chat/v1/chat/completions";
-static GIGACHAT_TOKEN: LazyLock<tokio::sync::Mutex<Option<(String, Instant)>>> =
+static GIGACHAT_TOKEN: LazyLock<tokio::sync::Mutex<Option<(String, String, Instant)>>> =
     LazyLock::new(|| tokio::sync::Mutex::new(None));
 static REQUEST_ID: AtomicU64 = AtomicU64::new(0);
 const SAMPLE_RATE: u32 = 16_000;
@@ -181,10 +180,7 @@ async fn process_utterance(
     let (original, source_language) = if cfg.s("/stt/provider") == "vosk" {
         let asr = local_asr.context("Локальная модель Vosk не загружена")?;
         let audio = pcm.to_vec();
-        let (text, source) = tokio::task::spawn_blocking(move || {
-            let text = asr.lock().transcribe(&audio)?;
-            Ok::<_, anyhow::Error>(text)
-        }).await??;
+        let text = tokio::task::spawn_blocking(move || asr.lock().transcribe(&audio)).await??;
         (text, cfg.s(Config::source_path(lane.inbound)).to_owned())
     } else {
         let wav = pcm16_wav(pcm, SAMPLE_RATE);
@@ -300,7 +296,8 @@ async fn translate_gigachat(
 
     let access_token = {
         let mut cached = GIGACHAT_TOKEN.lock().await;
-        if let Some((token, expires)) = cached.as_ref()
+        if let Some((cached_key, token, expires)) = cached.as_ref()
+            && cached_key == &key
             && *expires > Instant::now()
         {
             token.clone()
@@ -318,7 +315,7 @@ async fn translate_gigachat(
             let value = json_response(response, "GigaChat OAuth").await?;
             let token = first_string(&value, &["access_token"])
                 .context("GigaChat не вернул токен доступа")?;
-            *cached = Some((token.clone(), Instant::now() + Duration::from_secs(25 * 60)));
+            *cached = Some((key.clone(), token.clone(), Instant::now() + Duration::from_secs(25 * 60)));
             token
         }
     };
