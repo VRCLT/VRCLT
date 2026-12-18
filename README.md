@@ -33,23 +33,25 @@ Live translation for VRChat and Discord on Windows. Speak into your microphone, 
 - **Your voice in their language.** Speak into the microphone and the translation goes out as a voice through VB-CABLE and as text in the VRChat chatbox.
 - **Their words as captions.** What other people say appears as translated captions in the console, in a click-through desktop window and inside SteamVR.
 - **Controls inside the headset.** A wrist menu and a SteamVR dashboard change languages and settings without taking the headset off.
-- **Four engines, your own key.** Soniox, Gemini 4 Live Translate, Qwen LiveTranslate or GPT (OpenAI Realtime). The app is free; the provider you choose bills the translation.
+- **A replaceable speech chain.** Voice Kit handles short-phrase speech recognition and optional speech synthesis; translation is handled by NVIDIA NIM or MyMemory.
 - **Updates itself.** New stable releases are installed when you quit.
 
-## Translation engines
+## Translation chain
 
-| Engine | Good for | API key |
+| Component | Role | Free allowance / notes |
 | --- | --- | --- |
-| Soniox | Speaker-labeled captions and a voice cloned from your own | [console.soniox.com](https://console.soniox.com/) |
-| Gemini 4 Live Translate | Starting within the free tier | [aistudio.google.com](https://aistudio.google.com/apikey) |
-| Qwen LiveTranslate | Alibaba Cloud Model Studio accounts | [alibabacloud.com](https://www.alibabacloud.com/product/modelstudio) |
-| GPT (OpenAI Realtime) | OpenAI accounts | [platform.openai.com](https://platform.openai.com/api-keys) |
+| [Voice Kit API](https://ttsapi.ru/account) | Speech recognition and translated speech synthesis | Free plan: 150 minutes of recognition and 5,000 TTS characters per month; no streaming on Free. |
+| [NVIDIA NIM](https://build.nvidia.com/qwen/qwen4-35b-a3b) | Text translation (recommended) | Hosted Developer endpoint offers free prototyping access; quotas and model access vary. It is not a production SLA. |
+| [MyMemory](https://mymemory.translated.net/doc/usagelimits.php) | Text translation / fallback | No key; 5,000 characters/day anonymous, or 50,000/day with a valid email address. Quality varies by language pair. |
 
+The default chain is **Voice Kit STT → NVIDIA NIM translation → Voice Kit TTS**. You can choose MyMemory without a key or select NVIDIA with MyMemory as an automatic fallback. Voice Kit's free plan does not include streaming, so the app waits for a pause and sends each spoken phrase as a short audio file. Expect more latency than the old realtime engines.
+
+Voice Kit lists TTS languages "ru", "en", "zh", "ja", "ko", "de", "es", "fr" and "it". Translation/captions can cover more languages, but voice output may not be available for every target language.
 ## Quick start
 
 1. Close the previous version and run the Windows x64 EXE. The ZIP contains the same executable at `vrclt/vrclt.exe`. Both read your existing settings and keys from `%LOCALAPPDATA%\vrclt\config.yaml`.
-2. Open **Connections**, choose a translation engine and enter your provider API key. We recommend **Soniox** for speaker-labeled conversations and **Gemini 4 Live Translate** for its free tier. **Qwen** and **GPT (OpenAI Realtime)** are also available. Each provider sets its rates and limits.
-3. Select your microphone, the app to caption and the target languages. The **Setup checklist** shows the detected devices and opens **Auto setup**. Select **Start** to translate.
+2. Open **Connections** and enter your **Voice Kit API key**. In the translation section, choose **NVIDIA NIM** and enter its key, choose **NVIDIA + MyMemory fallback**, or use **MyMemory** without a key.
+3. Select your microphone, the app to caption, source/target languages and a Voice Kit voice. The **Setup checklist** shows the detected devices and opens **Auto setup**. Select **Start** to translate.
 
 From 2.1, VRCLT downloads stable updates and installs them when you quit. Open **Updates** at the bottom of the console to check manually, restart immediately or turn automatic updates off.
 
@@ -67,7 +69,7 @@ Show the original above a translation, change the font size or clear the convers
 
 ## Audio options
 
-For additional noise reduction, choose DeepFilterNet3 (CPU) or optional Nemotron RE-USE (GPU) per input. The GPU model downloads on first use. Soniox also supports recording a voice sample and choosing a saved voice.
+For additional noise reduction, choose DeepFilterNet3 (CPU) or optional Nemotron RE-USE (GPU) per input. The GPU model downloads on first use. Speech capture and voice activity detection remain local; cloud recognition and synthesis operate on phrase-sized audio segments.
 
 ## Build
 
