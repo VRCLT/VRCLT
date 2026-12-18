@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     config::Config,
-    labels::{LANGUAGES, Lang, lang_name, or},
+    labels::{LANGUAGES, Lang, lang_name_for, or},
     theme::{CANVAS, INK, LINE, MINT, MUTE, PAPER, SKY, SOFT, TEXT},
 };
 pub const WIDTH: i32 = 720;
@@ -204,7 +204,7 @@ impl Layout {
             );
             self.label(
                 r(x + 28, top + 35, width - 85, height - 39),
-                lang_name(code),
+                lang_name_for(code, l),
                 43,
                 true,
                 TEXT,
