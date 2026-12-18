@@ -843,12 +843,12 @@ impl Studio {
                 .selected_text(match translator.as_str() {
                     "mymemory" => "MyMemory — без ключа",
                     "argos" => "Argos — офлайн",
-                    "gigachat_fallback" => "GigaChat → MyMemory",
+                    "gigachat_fallback" => "GigaChat → Argos (локально)",
                     _ => "GigaChat",
                 })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut translator, "gigachat".into(), "GigaChat");
-                    ui.selectable_value(&mut translator, "gigachat_fallback".into(), "GigaChat → MyMemory");
+                    ui.selectable_value(&mut translator, "gigachat_fallback".into(), "GigaChat → Argos (локально)");
                     ui.selectable_value(&mut translator, "mymemory".into(), "MyMemory — без ключа");
                     ui.selectable_value(&mut translator, "argos".into(), "Argos — офлайн");
                 });
@@ -861,7 +861,7 @@ impl Studio {
             }
             "gigachat_fallback" => {
                 self.key_editor(ui, "gigachat");
-                hint(ui, "При ошибке GigaChat используется MyMemory (лимит 5 000 символов/сутки).");
+                hint(ui, "При ошибке GigaChat сразу используется локальный Argos Translate.");
             }
             "mymemory" => hint(ui, "Без ключа. Анонимный лимит — 5 000 символов в сутки."),
             "argos" => hint(ui, "Полностью офлайн после установки Argos Translate и языковых моделей."),
