@@ -841,7 +841,7 @@ impl Studio {
             if self.draft.s("/inbound/source_language").is_empty() {
                 self.draft.data["inbound"]["source_language"] = "en".into();
             }
-            hint(ui, "Локально. Модель RU/EN скачивается один раз (~45 МБ), занимает около 300 МБ ОЗУ.");
+            hint(ui, "Локально. Модель RU/EN скачивается один раз (40–45 МБ); около 300 МБ ОЗУ на язык.");
             ui.horizontal(|ui| {
                 self.source_language(ui, "/outbound/source_language", "Моя речь");
                 self.source_language(ui, "/inbound/source_language", "Речь других");
