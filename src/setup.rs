@@ -470,7 +470,7 @@ mod tests {
         }
         for name in [
             "Headset Microphone",
-            "Microphone (NVIDIA Broadcast)",
+            "Microphone (Virtual Audio Device)",
             "Voicemeeter Output (VB-Audio VoiceMeeter VAIO)",
             "USB Cable Headset",
             "USB Cable Input Mic",
