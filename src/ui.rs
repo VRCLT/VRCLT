@@ -859,10 +859,10 @@ impl Studio {
                         hint(
                             ui,
                             l.t(
-                                "MyMemory не требует API-ключа. Анонимный лимит — 5 000 символов в сутки; с подтверждённым email документация указывает лимит до 50 000 символов в сутки. Качество машинного перевода зависит от языковой пары.",
-                                "MyMemory needs no API key. Anonymous use is limited to 5,000 characters/day; its documentation lists up to 50,000/day with a valid email. Machine-translation quality varies by language pair.",
-                                "MyMemory は API キー不要です。匿名利用は 1 日 5,000 文字、メール登録時は最大 50,000 文字/日です。",
-                                "MyMemory 无需 API 密钥。匿名每日限额为 5,000 字符，提供有效邮箱后文档列出的额度最高为每日 50,000 字符。",
+                                "MyMemory не требует API-ключа. Анонимный лимит — 5 000 символов в сутки; с email документация указывает до 50 000 символов. Если исходный язык пустой, сначала вызывается Voice Kit /v1/detect-language — ключу нужен scope analysis. Укажи язык вручную, чтобы не делать этот запрос. Качество зависит от языковой пары.",
+                                "MyMemory needs no API key. Anonymous use is limited to 5,000 characters/day; its documentation lists up to 50,000/day with a valid email. When source language is blank, Voice Kit /v1/detect-language is called first; the Voice Kit key needs the analysis scope. Set a source language manually to avoid that extra request. Machine-translation quality varies by language pair.",
+                                "MyMemory は API キー不要です。匿名利用は 1 日 5,000 文字、メール登録時は最大 50,000 文字/日です。入力言語が空欄の場合は Voice Kit の detect-language を呼び出します (analysis scope が必要)。手動で入力すると追加リクエストを避けられます。",
+                                "MyMemory 无需 API 密钥。匿名每日限额为 5,000 字符，提供有效邮箱后最高为 50,000 字符。若源语言留空，会调用 Voice Kit detect-language（密钥需要 analysis scope）；手动填写源语言可避免额外请求。",
                             ),
                         );
                         self.edit(
