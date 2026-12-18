@@ -1586,38 +1586,7 @@ impl Studio {
         });
     }
 }
-fn send_mode_control(ui: &mut Ui, l: Lang, cable: Cable, cfg: &Config) -> Option<bool> {
-    let text = cable.text_only(cfg);
-    let mut choice = None;
-    ui.horizontal_wrapped(|ui| {
-        hint(ui, l.t("보내는 방식", "Send as", "送信方法", "发送方式"));
-        let label = RichText::new(cable.voice_label(l));
-        let mut voice = ui.selectable_label(
-            !text,
-            if cable == Cable::Ready {
-                label
-            } else {
-                label.weak()
-            },
-        );
-        if cable != Cable::Ready {
-            voice = voice.on_hover_text(cable.guidance(l));
-        }
-        if voice.clicked() {
-            choice = Some(false);
-        }
-        if ui
-            .selectable_label(
-                text,
-                l.t("텍스트 모드", "Text only", "テキストモード", "文本模式"),
-            )
-            .clicked()
-        {
-            choice = Some(true);
-        }
-    });
-    choice
-}
+
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         apply_scripts(ctx, Scripts::of(&self.cfg, self.lang));
