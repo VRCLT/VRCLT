@@ -606,11 +606,7 @@ impl Route {
             speak,
             passthrough,
         } = route;
-        let rate = if cfg.engine(inbound) == "openai" {
-            24000
-        } else {
-            16000
-        };
+        let rate = 16000;
         let mut lane = Lane::new(
             inbound,
             rate,
