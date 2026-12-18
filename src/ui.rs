@@ -886,6 +886,16 @@ impl Studio {
                 self.edit(ui, "/voicekit/voice", "Voice Kit voice ID (for example preset_anna)");
                 self.edit(
                     ui,
+                    "/outbound/source_language",
+                    l.t("Мой язык (пусто — автоопределение)", "My language (blank = auto-detect)", "自分の言語 (空欄 = 自動検出)", "我的语言（留空自动检测）"),
+                );
+                self.edit(
+                    ui,
+                    "/inbound/source_language",
+                    l.t("Язык собеседников (пусто — автоопределение)", "Other speakers' language (blank = auto-detect)", "相手の言語 (空欄 = 自動検出)", "其他说话者的语言（留空自动检测）"),
+                );
+                self.edit(
+                    ui,
                     "/outbound/glossary",
                     l.t(
                         "Словарь терминов (пока используется только совместимыми переводчиками)",
