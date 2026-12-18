@@ -18,7 +18,6 @@ pub mod mic_search;
 pub mod reuse;
 mod source_gate;
 mod speech;
-pub mod voice_sample;
 
 struct ComApartment;
 impl ComApartment {
