@@ -1666,8 +1666,7 @@ impl eframe::App for Studio {
                     }
                 }
 
-                Action::Nemotron(inbound) => self.toggle_filter_option(inbound, true),
-                Action::SpeechFilter(inbound) => self.toggle_filter_option(inbound, false),
+                Action::SpeechFilter(inbound) => self.toggle_filter_option(inbound),
                 Action::StartSession => {
                     if Self::validate(&self.cfg, self.lang, self.cable()).is_err() {
                         ctx.send_viewport_cmd(ViewportCommand::Visible(true));
