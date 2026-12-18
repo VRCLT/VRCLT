@@ -393,19 +393,6 @@ impl Layout {
             c.b("/overlay/show_source"),
             Command::Original,
         );
-        if c.engine(false) == "soniox" || c.engine(true) == "soniox" {
-            self.switch_line(
-                314,
-                l.t(
-                    "잠깐 멈춰도 화자 번호 유지",
-                    "Keep speaker IDs during pauses",
-                    "短い無音でも話者番号を維持",
-                    "短暂停顿时保留说话人编号",
-                ),
-                c.b("/soniox/keep_speaker_context"),
-                Command::SpeakerContext,
-            );
-        }
     }
     fn placement(&mut self, m: &Menu, v: &View, l: Lang) {
         for (i, (panel, id, label, subtitle, enabled)) in [
@@ -825,10 +812,6 @@ mod tests {
         assert!(matches!(
             menu.press(Command::Interface("ja"), &v, false),
             Some(Action::Interface("ja"))
-        ));
-        assert!(matches!(
-            menu.press(Command::SpeakerContext, &v, false),
-            Some(Action::SpeakerContext)
         ));
     }
 }
