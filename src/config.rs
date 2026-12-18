@@ -7,7 +7,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const ENGINES: [&str; 1] = ["voicekit"];
 #[derive(Clone)]
 pub struct Config {
     pub data: Value,
