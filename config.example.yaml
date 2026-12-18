@@ -15,6 +15,13 @@ nvidia:
   api_key: ""                 # also reads NVIDIA_API_KEY
   model: qwen/qwen4-35b-a3b
   base_url: ""                # blank = https://integrate.api.nvidia.com/v1/chat/completions
+  tts_base_url: ""            # blank = hosted NVIDIA Magpie TTS endpoint
+  tts_voice: ""               # optional Magpie voice ID from /v1/audio/list_voices
+
+tts:
+  provider: auto              # auto | voicekit | nvidia_magpie
+                              # auto uses Voice Kit for ru/en/zh/ja/ko/de/es/fr/it;
+                              # NVIDIA Magpie handles supported extra languages when available
 
 translation:
   provider: nvidia            # nvidia | mymemory
