@@ -37,7 +37,7 @@ pub struct Scripts {
     pub chinese: bool,
 }
 impl Scripts {
-    pub fn of(cfg: &crate::config::Config, lang: crate::labels::Lang) -> Self {
+    pub fn of(cfg: &crate::config::Config, _lang: crate::labels::Lang) -> Self {
         let chinese_ui = false;
         let target = |path| {
             let code = cfg.s(path);
