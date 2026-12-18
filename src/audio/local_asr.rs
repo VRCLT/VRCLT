@@ -119,22 +119,22 @@ impl LocalAsr {
         let api = unsafe {
             let library = Library::new(&dll).context("Не удалось загрузить libvosk.dll")?;
             let model_new: ModelNew = *library
-                .get::<ModelNew>(b"vosk_model_new\\0")
+                .get::<ModelNew>(b"vosk_model_new\0")
                 .context("В libvosk.dll нет vosk_model_new")?;
             let model_free: ModelFree = *library
-                .get::<ModelFree>(b"vosk_model_free\\0")
+                .get::<ModelFree>(b"vosk_model_free\0")
                 .context("В libvosk.dll нет vosk_model_free")?;
             let recognizer_new: RecognizerNew = *library
-                .get::<RecognizerNew>(b"vosk_recognizer_new\\0")
+                .get::<RecognizerNew>(b"vosk_recognizer_new\0")
                 .context("В libvosk.dll нет vosk_recognizer_new")?;
             let recognizer_free: RecognizerFree = *library
-                .get::<RecognizerFree>(b"vosk_recognizer_free\\0")
+                .get::<RecognizerFree>(b"vosk_recognizer_free\0")
                 .context("В libvosk.dll нет vosk_recognizer_free")?;
             let accept_waveform: AcceptWaveform = *library
-                .get::<AcceptWaveform>(b"vosk_recognizer_accept_waveform\\0")
+                .get::<AcceptWaveform>(b"vosk_recognizer_accept_waveform\0")
                 .context("В libvosk.dll нет vosk_recognizer_accept_waveform")?;
             let final_result: FinalResult = *library
-                .get::<FinalResult>(b"vosk_recognizer_final_result\\0")
+                .get::<FinalResult>(b"vosk_recognizer_final_result\0")
                 .context("В libvosk.dll нет vosk_recognizer_final_result")?;
 
             let model_ptr = model_new(model_path.as_ptr());
