@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 const VOICE_KIT: &str = "https://ttsapi.ru";
 const MYMEMORY: &str = "https://api.mymemory.translated.net/get";
 const NVIDIA: &str = "https://integrate.api.nvidia.com/v1/chat/completions";
+const NVIDIA_MAGPIE_TTS: &str = "https://877104f7-e885-42b9-8de8-f6e4c6303969.invocation.api.nvcf.nvidia.com/v1/audio/synthesize";
 const SAMPLE_RATE: u32 = 16_000;
 const OUTPUT_RATE: u32 = 24_000;
 const MAX_UTTERANCE_SECONDS: usize = 20;
@@ -350,15 +351,25 @@ async fn translate_mymemory(
 async fn synthesize(
     client: &Client,
     cfg: &Config,
-    key: &str,
+    voicekit_key: &str,
     text: &str,
     language: &str,
 ) -> Result<Vec<u8>> {
+    let provider = cfg.s("/tts/provider");
+    let use_magpie = provider == "nvidia_magpie"
+        || (provider != "voicekit" && !Config::voicekit_tts_supports(language));
+    if use_magpie {
+        return synthesize_magpie(client, cfg, text, language).await;
+    }
+    ensure!(
+        Config::voicekit_tts_supports(language),
+        "Voice Kit TTS does not support target language {language}"
+    );
     let voice = cfg.s("/voicekit/voice");
     let voice = if voice.is_empty() { "preset_anna" } else { voice };
     let response = client
         .post(format!("{VOICE_KIT}/v1/synthesize"))
-        .header("X-Api-Key", key)
+        .header("X-Api-Key", voicekit_key)
         .json(&json!({
             "text": text.chars().take(5000).collect::<String>(),
             "voice": voice,
@@ -370,6 +381,43 @@ async fn synthesize(
         .await
         .context("Voice Kit synthesis request failed")?;
     let audio = response_bytes(response, "Voice Kit TTS").await?;
+    wav_to_pcm24k(&audio)
+}
+
+async fn synthesize_magpie(
+    client: &Client,
+    cfg: &Config,
+    text: &str,
+    language: &str,
+) -> Result<Vec<u8>> {
+    let key = cfg.key("nvidia");
+    ensure!(!key.is_empty(), "NVIDIA API key is required for Magpie TTS");
+    let locale = Config::nvidia_magpie_locale(language)
+        .with_context(|| format!("NVIDIA Magpie TTS does not support {language}"))?;
+    let configured_endpoint = cfg.s("/nvidia/tts_base_url");
+    let endpoint = if configured_endpoint.is_empty() {
+        NVIDIA_MAGPIE_TTS
+    } else {
+        configured_endpoint
+    };
+    ensure!(endpoint.starts_with("https://"), "NVIDIA TTS endpoint must use HTTPS");
+
+    let mut form = multipart::Form::new()
+        .text("text", text.chars().take(2000).collect::<String>())
+        .text("language", locale)
+        .text("encoding", "LINEAR_PCM");
+    let voice = cfg.s("/nvidia/tts_voice");
+    if !voice.is_empty() {
+        form = form.text("voice", voice.to_owned());
+    }
+    let response = client
+        .post(endpoint)
+        .bearer_auth(key)
+        .multipart(form)
+        .send()
+        .await
+        .context("NVIDIA Magpie TTS request failed")?;
+    let audio = response_bytes(response, "NVIDIA Magpie TTS").await?;
     wav_to_pcm24k(&audio)
 }
 
