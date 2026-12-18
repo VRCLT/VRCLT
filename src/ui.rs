@@ -943,8 +943,16 @@ impl Studio {
                 self.edit(ui, "/voicekit/voice", "Voice Kit voice ID (for example preset_anna)");
                 self.edit(ui, "/nvidia/tts_voice", "NVIDIA Magpie voice ID (optional; leave blank for model default)");
                 self.edit(ui, "/nvidia/tts_base_url", "NVIDIA Magpie endpoint URL (blank = hosted NVIDIA endpoint)");
-                if magpie_tts_needed && self.draft.s("/translation/provider") == "mymemory" {
+                if (magpie_tts_needed || tts_provider == "auto" || tts_provider == "nvidia_magpie")
+                    && self.draft.s("/translation/provider") == "mymemory"
+                {
                     self.key_editor(ui, "nvidia");
+                    hint(ui, l.t(
+                        "В режиме Auto этот ключ необязателен для русского и других языков Voice Kit; он позволит перейти на Magpie, если исчерпан лимит TTS Voice Kit и язык поддерживается Magpie.",
+                        "In Auto mode this key is optional for Russian and other Voice Kit languages; it enables Magpie fallback if Voice Kit TTS quota is exhausted and the target language is supported.",
+                        "Auto モードではロシア語など Voice Kit 対応言語に必須ではありません。Voice Kit の TTS 枠が尽きた場合の Magpie フォールバックに使います。",
+                        "Auto 模式下，俄语等 Voice Kit 支持的语言不强制要求此密钥；Voice Kit TTS 配额耗尽且目标语言受支持时可回退到 Magpie。",
+                    ));
                 }
                 hint(ui, l.t(
                     "Magpie не поддерживает русский. Для русского оставь Auto или Voice Kit. Для языков вне списков Voice Kit и Magpie синтез не гарантирован — останется текст. Бесплатность hosted Magpie зависит от NVIDIA-аккаунта и квот.",
