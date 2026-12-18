@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     config::Config,
-    labels::{LANGUAGES, Lang, lang_name_for, or},
+    labels::{LANGUAGES, Lang, interface_lang_name, lang_name_for, or},
     theme::{CANVAS, INK, LINE, MINT, MUTE, PAPER, SKY, SOFT, TEXT},
 };
 pub const WIDTH: i32 = 720;
