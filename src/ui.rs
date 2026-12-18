@@ -286,11 +286,8 @@ impl Studio {
                 .into(),
             ));
         }
-        let translation = c.s("/translation/provider");
-        if translation == "gigachat" && c.key("gigachat").is_empty() {
-            return Err((1, format!("GigaChat — {}", l.key_needed())));
-        }
-        let mut voicekit_required = c.s("/stt/provider") != "vosk";
+        let mut voicekit_required = false;
+        let mut gigachat_required = false;
         for inbound in [false, true] {
             if !c.translation_active(inbound) { continue; }
             let speaks = if inbound {
@@ -298,13 +295,18 @@ impl Studio {
             } else {
                 !c.b("/outbound/text_only") && c.b("/outbound/voice_output")
             };
-            voicekit_required |= speaks && c.s("/tts/provider") == "voicekit";
+            voicekit_required |= c.s("/stt/provider") != "vosk"
+                || (speaks && c.s("/tts/provider") == "voicekit");
+            gigachat_required |= c.s("/translation/provider") == "gigachat";
             if c.s("/stt/provider") == "vosk" {
                 let source = c.s(Config::source_path(inbound));
                 if !matches!(source, "ru" | "en") {
-                    return Err((1, "Vosk поддерживает локально только ru и en. Укажи исходный язык.".into()));
+                    return Err((1, "Vosk поддерживает только русский и английский. Укажи исходный язык.".into()));
                 }
             }
+        }
+        if gigachat_required && c.key("gigachat").is_empty() {
+            return Err((1, format!("GigaChat — {}", l.key_needed())));
         }
         if voicekit_required && c.key("voicekit").is_empty() {
             return Err((1, format!("Voice Kit — {}", l.key_needed())));
@@ -817,7 +819,9 @@ impl Studio {
         });
         self.draft.data["stt"]["provider"] = stt.clone().into();
         if stt == "voicekit" {
-            hint(ui, "Бесплатно: 150 минут распознавания в месяц. Фразы отправляются после паузы.");
+            self.draft.data["outbound"]["source_language"] = "".into();
+            self.draft.data["inbound"]["source_language"] = "".into();
+            hint(ui, "Бесплатно: 150 минут распознавания в месяц. Язык определяется автоматически.");
         }
         if stt == "vosk" {
             if self.draft.s("/outbound/source_language").is_empty() {
