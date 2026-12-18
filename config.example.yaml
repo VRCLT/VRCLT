@@ -51,7 +51,7 @@ app:
       wrist_ui: true
 
 dashboard:
-  translation_on: true         # last Dashboard translation toggle state
+  translation_on: false        # translation starts only after the user presses Start
   subtitles_on: true           # last Dashboard subtitles toggle state
 
 meta:
@@ -67,7 +67,7 @@ hotkeys:                       # Windows global hotkeys for PC/desktop controls
 outbound:                 # my voice -> others (VRChat hears the translation)
   enabled: true
   target_language: en
-  source_language: ""          # пусто = автоопределение Voice Kit; Vosk требует ru/en
+  source_language: ru          # мой микрофон всегда русский
   echo_target_language: false
   mic_device: ""          # substring of device name; "" = default input
   speech_filter: false
@@ -83,7 +83,7 @@ outbound:                 # my voice -> others (VRChat hears the translation)
 inbound:                  # others' voices -> me (subtitles)
   enabled: true
   target_language: ru
-  source_language: ""          # пусто = автоопределение Voice Kit; Vosk требует ru/en
+  source_language: auto        # автоопределение; локальный Vosk fallback использует en
   languages: [ko, en, ja] # wrist menu cycles subtitle language through these
   process: VRChat.exe
   allow_system_audio: false  # per-process capture needs Windows 11 (build 20348+);
