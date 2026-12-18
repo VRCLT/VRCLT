@@ -131,7 +131,7 @@ audio:
   finalize_silence_sec: 2.0   # flush a segment after transcription silence
   mic_idle_disconnect_sec: 15.0
   voice_rms_threshold: 90.0   # raise if noise opens sessions, lower if speech is missed
-  voice_hangover_sec: 2.5     # keep the turn open this long through pauses
+  voice_hangover_sec: 0.8     # keep the turn open this long through pauses
   turn_end_silence_sec: 0.55  # after this much real silence the gated stream is
                               # padded with silence so the server VAD ends the turn
   inbound_turn_end_silence_sec: 0.35  # faster turn end for subtitle sessions
