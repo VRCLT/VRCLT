@@ -60,7 +60,6 @@ pub struct Studio {
     updates: crate::update::Updater,
     updates_open: bool,
     voice_help: bool,
-    voices: crate::voices::Voices,
     held: bool,
     tray: Option<TrayIcon>,
     overlay: subtitles::DesktopOverlay,
@@ -155,7 +154,6 @@ impl Studio {
             updates: Default::default(),
             updates_open: false,
             voice_help: false,
-            voices: Default::default(),
             held: false,
             tray,
             overlay,
@@ -1564,9 +1562,6 @@ impl Studio {
                 };
                 let refused = n == 1 && crate::provider::key_rejected(&s);
                 ui.colored_label(ALERT, s);
-                if refused && self.cfg.engine(inbound) == "soniox" {
-                    hint(ui, l.soniox_region_check());
-                }
                 if ui
                     .link(l.t(
                         "연결 설정 열기",
@@ -1767,19 +1762,8 @@ impl eframe::App for Studio {
                             self.cfg.data["outbound"]["text_only"].clone();
                     }
                 }
-                Action::SpeakerContext => {
-                    let mut c = self.cfg.clone();
-                    let on = !c.b("/soniox/keep_speaker_context");
-                    c.data["soniox"]["keep_speaker_context"] = on.into();
-                    if self.save(c) {
-                        self.draft.data["soniox"]["keep_speaker_context"] = on.into();
-                        for i in 0..2 {
-                            if self.cfg.engine(i == 1) == "soniox" {
-                                self.route(i, ctx);
-                            }
-                        }
-                    }
-                }
+                Action::SpeakerContext => {}
+
                 Action::Nemotron(inbound) => self.toggle_filter_option(inbound, true),
                 Action::SpeechFilter(inbound) => self.toggle_filter_option(inbound, false),
                 Action::StartSession => {
@@ -1910,7 +1894,6 @@ impl eframe::App for Studio {
             && self.tray.is_some()
             && self.cfg.s("/ui/close_action") == "tray"
         {
-            self.voices.close();
             self.checks.close();
             self.overlay.finish_edit();
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -2003,8 +1986,6 @@ impl eframe::App for Studio {
                 self.voice_help = false;
             }
         }
-        self.voices
-            .dialog(ctx, &mut self.draft, self.lang, &self.rt);
         if self.about {
             Window::new("VRCLT")
                 .open(&mut self.about)
