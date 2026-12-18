@@ -71,7 +71,7 @@ impl Row {
         job
     }
     // The words may be in another language than the interface, so they choose
-    // their own fonts. The speaker label is always an interface string.
+    // their own fonts. The prefix is only used for the user's own outgoing voice.
     fn append_text(&self, job: &mut LayoutJob, size: f32, indent: f32, scripts: theme::Scripts) {
         if self.original.is_empty() {
             job.append(&self.body, indent, self.body_format(size, scripts));
@@ -126,7 +126,7 @@ pub fn recent(lane: &Lane, lang: Lang, count: usize, seconds: f64, source: bool)
         .collect()
 }
 
-// Use the same bundled fonts, wrapping and speaker palette on both native overlays.
+// Use the same bundled fonts, wrapping and lane colors on both native overlays.
 pub struct TextRenderer {
     // Rebuilt when the settings start or stop showing Chinese.
     fonts: Mutex<(theme::Scripts, Fonts)>,
@@ -350,14 +350,13 @@ mod tests {
                 .map(|r| (&*r.label, &*r.body, r.partial))
                 .collect::<Vec<_>>(),
             [
-                ("화자 1", "첫 번째", false),
-                ("화자 2", "두 번째", false),
-                ("화자 1", "세 번째", false),
-                ("화자 2", "말하는 중", true)
+                ("", "첫 번째", false),
+                ("", "두 번째", false),
+                ("", "세 번째", false),
+                ("", "말하는 중", true)
             ]
         );
-        assert_eq!(rows[0].color, Color32::from_rgb(125, 190, 246));
-        assert_eq!(rows[1].color, Color32::from_rgb(238, 184, 110));
+        assert!(rows.iter().all(|row| row.color == theme::MINT));
         let mut pixels = vec![Color32::TRANSPARENT; 520 * 160];
         TextRenderer::default().draw(&rows, 520, 160, 23., &mut pixels);
         for r in &rows[..2] {
