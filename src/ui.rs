@@ -286,27 +286,28 @@ impl Studio {
                 .into(),
             ));
         }
-        let mut nvidia_required = false;
+        let translation = c.s("/translation/provider");
+        if translation == "gigachat" && c.key("gigachat").is_empty() {
+            return Err((1, format!("GigaChat — {}", l.key_needed())));
+        }
+        let mut voicekit_required = c.s("/stt/provider") != "vosk";
         for inbound in [false, true] {
-            if !c.translation_active(inbound) {
-                continue;
-            }
-            if c.key("voicekit").is_empty() {
-                return Err((1, format!("{}  —  {}", "Voice Kit", l.key_needed())));
-            }
-            nvidia_required |= c.s("/translation/provider") != "mymemory";
+            if !c.translation_active(inbound) { continue; }
             let speaks = if inbound {
                 c.b("/inbound/play_audio")
             } else {
                 !c.b("/outbound/text_only") && c.b("/outbound/voice_output")
             };
-            nvidia_required |= speaks && c.needs_nvidia_tts(inbound);
+            voicekit_required |= speaks && c.s("/tts/provider") == "voicekit";
+            if c.s("/stt/provider") == "vosk" {
+                let source = c.s(Config::source_path(inbound));
+                if !matches!(source, "ru" | "en") {
+                    return Err((1, "Vosk поддерживает локально только ru и en. Укажи исходный язык.".into()));
+                }
+            }
         }
-        if nvidia_required && c.key("nvidia").is_empty() {
-            return Err((
-                1,
-                format!("{}  —  {}", "NVIDIA NIM / Magpie TTS", l.key_needed()),
-            ));
+        if voicekit_required && c.key("voicekit").is_empty() {
+            return Err((1, format!("Voice Kit — {}", l.key_needed())));
         }
         Ok(())
     }
@@ -813,262 +814,95 @@ impl Studio {
         });
     }
     fn engine_form(&mut self, ui: &mut Ui) {
-        let l = self.lang;
-        let picked = engines(ui, self.draft.engine(false), "", l);
-        if picked.is_some() {
-            self.draft.data["provider"] = "voicekit".into();
+        let mut stt = self.draft.s("/stt/provider").to_owned();
+        ui.horizontal(|ui| {
+            ui.label("Распознавание");
+            ComboBox::from_id_salt("stt-provider")
+                .selected_text(if stt == "vosk" { "Vosk — локально" } else { "Voice Kit — облако" })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut stt, "voicekit".into(), "Voice Kit — облако");
+                    ui.selectable_value(&mut stt, "vosk".into(), "Vosk — локально");
+                });
+        });
+        self.draft.data["stt"]["provider"] = stt.clone().into();
+        if stt == "vosk" {
+            hint(ui, "Локально, без отправки аудио. Модель RU/EN скачивается один раз (~45 МБ), затем занимает около 300 МБ ОЗУ.");
+            ui.horizontal(|ui| {
+                self.edit(ui, "/outbound/source_language", "Моя речь (ru/en)");
+                self.edit(ui, "/inbound/source_language", "Речь других (ru/en)");
+            });
         }
 
-        hint(
-            ui,
-            l.t(
-                "Речь обрабатывается фразами: Voice Kit распознаёт аудио и синтезирует перевод, а отдельный сервис переводит текст.",
-                "Speech is processed phrase by phrase: Voice Kit handles recognition and speech synthesis, while a separate service translates the text.",
-                "音声はフレーズ単位で処理されます。Voice Kit が認識と音声合成を行い、別サービスがテキストを翻訳します。",
-                "语音按短句处理：Voice Kit 负责识别和语音合成，另一个服务负责文本翻译。",
-            ),
-        );
-        self.key_editor(ui, "voicekit");
-
-        ui.collapsing(
-            l.t(
-                "Сервис текстового перевода",
-                "Text translation service",
-                "テキスト翻訳サービス",
-                "文本翻译服务",
-            ),
-            |ui| {
-                let mut selected = self.draft.s("/translation/provider").to_owned();
-                ui.horizontal(|ui| {
-                    ui.label(l.t("Переводчик", "Translator", "翻訳サービス", "翻译服务"));
-                    ComboBox::from_id_salt("translation-provider")
-                        .selected_text(match selected.as_str() {
-                            "mymemory" => "MyMemory (без ключа)",
-                            "nvidia_fallback" => "NVIDIA NIM → MyMemory fallback",
-                            _ => "NVIDIA NIM",
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut selected, "nvidia".into(), "NVIDIA NIM");
-                            ui.selectable_value(
-                                &mut selected,
-                                "nvidia_fallback".into(),
-                                "NVIDIA NIM + MyMemory fallback",
-                            );
-                            ui.selectable_value(
-                                &mut selected,
-                                "mymemory".into(),
-                                "MyMemory (no API key)",
-                            );
-                        });
+        ui.add_space(6.);
+        let mut translator = self.draft.s("/translation/provider").to_owned();
+        ui.horizontal(|ui| {
+            ui.label("Перевод");
+            ComboBox::from_id_salt("translation-provider")
+                .selected_text(match translator.as_str() {
+                    "mymemory" => "MyMemory — без ключа",
+                    "argos" => "Argos — офлайн",
+                    "gigachat_fallback" => "GigaChat → MyMemory",
+                    _ => "GigaChat",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut translator, "gigachat".into(), "GigaChat");
+                    ui.selectable_value(&mut translator, "gigachat_fallback".into(), "GigaChat → MyMemory");
+                    ui.selectable_value(&mut translator, "mymemory".into(), "MyMemory — без ключа");
+                    ui.selectable_value(&mut translator, "argos".into(), "Argos — офлайн");
                 });
-                self.draft.data["translation"]["provider"] = selected.clone().into();
-                if selected == "mymemory" {
-                    card(ui, |ui| {
-                        hint(
-                            ui,
-                            l.t(
-                                "MyMemory не требует API-ключа. Анонимный лимит — 5 000 символов в сутки; с email документация указывает до 50 000 символов. Если исходный язык пустой, сначала вызывается Voice Kit /v1/detect-language — ключу нужен scope analysis. Укажи язык вручную, чтобы не делать этот запрос. Качество зависит от языковой пары.",
-                                "MyMemory needs no API key. Anonymous use is limited to 5,000 characters/day; its documentation lists up to 50,000/day with a valid email. When source language is blank, Voice Kit /v1/detect-language is called first; the Voice Kit key needs the analysis scope. Set a source language manually to avoid that extra request. Machine-translation quality varies by language pair.",
-                                "MyMemory は API キー不要です。匿名利用は 1 日 5,000 文字、メール登録時は最大 50,000 文字/日です。入力言語が空欄の場合は Voice Kit の detect-language を呼び出します (analysis scope が必要)。手動で入力すると追加リクエストを避けられます。",
-                                "MyMemory 无需 API 密钥。匿名每日限额为 5,000 字符，提供有效邮箱后最高为 50,000 字符。若源语言留空，会调用 Voice Kit detect-language（密钥需要 analysis scope）；手动填写源语言可避免额外请求。",
-                            ),
-                        );
-                        self.edit(
-                            ui,
-                            "/translation/mymemory_email",
-                            l.t("Email (необязательно)", "Email (optional)", "メール (任意)", "邮箱（可选）"),
-                        );
-                    });
-                } else {
-                    self.key_editor(ui, "nvidia");
-                    self.edit(ui, "/nvidia/model", "NVIDIA model ID");
-                    self.edit(
-                        ui,
-                        "/nvidia/base_url",
-                        l.t(
-                            "Chat Completions URL (пусто = стандартный)",
-                            "Chat Completions URL (blank = default)",
-                            "Chat Completions URL (空欄 = 標準)",
-                            "Chat Completions URL（留空使用默认值）",
-                        ),
-                    );
-                    if selected == "nvidia_fallback" {
-                        hint(
-                            ui,
-                            l.t(
-                                "При ошибке или исчерпании лимита NVIDIA перевод будет повторён через MyMemory. Это снижает риск полного отказа, но резервный перевод может быть хуже по качеству.",
-                                "If NVIDIA fails or reaches its limit, translation is retried through MyMemory. This reduces hard failures, but fallback quality may be lower.",
-                                "NVIDIA が失敗または上限に達した場合、MyMemory で再試行します。完全な失敗を減らせますが、予備翻訳の品質は低い場合があります。",
-                                "如果 NVIDIA 失败或达到限额，将通过 MyMemory 重试。这样可降低整体失败概率，但备用翻译质量可能较低。",
-                            ),
-                        );
-                    }
-                    hint(
-                        ui,
-                        l.t(
-                            "Hosted NVIDIA NIM Developer endpoints предназначены для разработки и тестирования; доступность и лимиты зависят от выбранной модели и аккаунта.",
-                            "Hosted NVIDIA NIM Developer endpoints are intended for development and testing; availability and limits depend on the selected model and account.",
-                            "NVIDIA NIM Developer のホストエンドポイントは開発・テスト向けです。利用可否と上限はモデルとアカウントによります。",
-                            "NVIDIA NIM Developer 托管端点用于开发和测试；可用性与限额取决于所选模型和账户。",
-                        ),
-                    );
-                }
-            },
-        );
-
-        let tts_provider = self.draft.s("/tts/provider").to_owned();
-        let magpie_tts_needed = [false, true].into_iter().any(|inbound| {
-            let speaks = if inbound {
-                self.draft.b("/inbound/play_audio")
-            } else {
-                !self.draft.b("/outbound/text_only")
-                    && self.draft.b("/outbound/voice_output")
-            };
-            self.draft.translation_active(inbound)
-                && speaks
-                && self.draft.needs_nvidia_tts(inbound)
         });
-        ui.collapsing(
-            l.t(
-                "Параметры голоса и терминов",
-                "Voice, TTS and glossary",
-                "音声と TTS と用語集",
-                "语音、TTS 和术语表",
-            ),
-            |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(l.t("Синтез речи", "Speech synthesis", "音声合成", "语音合成"));
-                    let mut selected = tts_provider.clone();
-                    ComboBox::from_id_salt("tts-provider")
-                        .selected_text(match selected.as_str() {
-                            "voicekit" => "Voice Kit only",
-                            "nvidia_magpie" => "NVIDIA Magpie only",
-                            _ => "Auto (Voice Kit + Magpie)",
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut selected, "auto".into(), "Auto (recommended)");
-                            ui.selectable_value(&mut selected, "voicekit".into(), "Voice Kit only");
-                            ui.selectable_value(
-                                &mut selected,
-                                "nvidia_magpie".into(),
-                                "NVIDIA Magpie only",
-                            );
-                        });
-                    self.draft.data["tts"]["provider"] = selected.into();
+        self.draft.data["translation"]["provider"] = translator.clone().into();
+        match translator.as_str() {
+            "gigachat" => {
+                self.key_editor(ui, "gigachat");
+                hint(ui, "Freemium для физических лиц. Ключ выдаётся в кабинете GigaChat API.");
+            }
+            "gigachat_fallback" => {
+                self.key_editor(ui, "gigachat");
+                hint(ui, "При ошибке GigaChat используется MyMemory (лимит 5 000 символов/сутки).");
+            }
+            "mymemory" => hint(ui, "Без ключа. Анонимный лимит — 5 000 символов в сутки."),
+            "argos" => hint(ui, "Полностью офлайн после установки Argos Translate и языковых моделей."),
+            _ => {}
+        }
+
+        ui.add_space(6.);
+        let mut tts = self.draft.s("/tts/provider").to_owned();
+        ui.horizontal(|ui| {
+            ui.label("Озвучка");
+            ComboBox::from_id_salt("tts-provider")
+                .selected_text(if tts == "voicekit" { "Voice Kit — облако" } else { "RHVoice / SAPI — локально" })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut tts, "rhvoice".into(), "RHVoice / SAPI — локально");
+                    ui.selectable_value(&mut tts, "voicekit".into(), "Voice Kit — облако");
                 });
-                hint(ui, l.t(
-                    "Auto: Voice Kit для русского и ещё 8 языков; Magpie добавляет в первую очередь вьетнамский, хинди, арабский и португальский, если NVIDIA endpoint имеет доступ к модели.",
-                    "Auto: Voice Kit for Russian and eight other languages; Magpie adds Vietnamese, Hindi, Arabic and Portuguese when your NVIDIA endpoint has model access.",
-                    "自動: ロシア語など 9 言語は Voice Kit、Magpie は NVIDIA endpoint が利用可能ならベトナム語、ヒンディー語、アラビア語、ポルトガル語を追加します。",
-                    "自动：俄语等 9 种语言使用 Voice Kit；NVIDIA endpoint 可访问模型时，Magpie 额外支持越南语、印地语、阿拉伯语和葡萄牙语。",
-                ));
-                self.edit(ui, "/voicekit/voice", "Voice Kit voice ID (for example preset_anna)");
-                self.edit(
-                    ui,
-                    "/nvidia/tts_voice",
-                    "NVIDIA Magpie voice ID (optional; leave blank for model default)",
-                );
-                self.edit(
-                    ui,
-                    "/nvidia/tts_base_url",
-                    "NVIDIA Magpie endpoint URL (blank = hosted NVIDIA endpoint)",
-                );
-                if (magpie_tts_needed || tts_provider == "auto" || tts_provider == "nvidia_magpie")
-                    && self.draft.s("/translation/provider") == "mymemory"
-                {
-                    self.key_editor(ui, "nvidia");
-                    hint(ui, l.t(
-                        "В режиме Auto этот ключ необязателен для русского и других языков Voice Kit; он позволит перейти на Magpie, если исчерпан лимит TTS Voice Kit и язык поддерживается Magpie.",
-                        "In Auto mode this key is optional for Russian and other Voice Kit languages; it enables Magpie fallback if Voice Kit TTS quota is exhausted and the target language is supported.",
-                        "Auto モードではロシア語など Voice Kit 対応言語に必須ではありません。Voice Kit の TTS 枠が尽きた場合の Magpie フォールバックに使います。",
-                        "Auto 模式下，俄语等 Voice Kit 支持的语言不强制要求此密钥；Voice Kit TTS 配额耗尽且目标语言受支持时可回退到 Magpie。",
-                    ));
-                }
-                hint(ui, l.t(
-                    "Magpie не поддерживает русский. Для русского оставь Auto или Voice Kit. Для языков вне списков Voice Kit и Magpie синтез не гарантирован — останется текст. Бесплатность hosted Magpie зависит от NVIDIA-аккаунта и квот.",
-                    "Magpie does not support Russian. Keep Auto or Voice Kit for Russian. Targets outside the Voice Kit and Magpie language lists remain text-only. Hosted Magpie access and free quota depend on your NVIDIA account.",
-                    "Magpie はロシア語に対応していません。ロシア語には Auto または Voice Kit を使用してください。両サービスの対象外の言語はテキストのみです。Hosted Magpie の利用可否と無料枠は NVIDIA アカウントに依存します。",
-                    "Magpie 不支持俄语。俄语请使用 Auto 或 Voice Kit。Voice Kit 和 Magpie 语言列表之外的目标语言仅显示文本。Hosted Magpie 的可用性和免费额度取决于 NVIDIA 账户。",
-                ));
-                self.edit(
-                    ui,
-                    "/outbound/source_language",
-                    l.t(
-                        "Мой язык (пусто — автоопределение)",
-                        "My language (blank = auto-detect)",
-                        "自分の言語 (空欄 = 自動検出)",
-                        "我的语言（留空自动检测）",
-                    ),
-                );
-                self.edit(
-                    ui,
-                    "/inbound/source_language",
-                    l.t(
-                        "Язык собеседников (пусто — автоопределение)",
-                        "Other speakers' language (blank = auto-detect)",
-                        "相手の言語 (空欄 = 自動検出)",
-                        "其他说话者的语言（留空自动检测）",
-                    ),
-                );
-                self.edit(
-                    ui,
-                    "/outbound/glossary",
-                    l.t(
-                        "Словарь терминов (NVIDIA NIM; MyMemory его игнорирует)",
-                        "Glossary (used by NVIDIA NIM; MyMemory ignores it)",
-                        "用語集 (NVIDIA NIM で使用、MyMemory は無視)",
-                        "术语表（NVIDIA NIM 使用；MyMemory 忽略）",
-                    ),
-                );
-            },
-        );
+        });
+        self.draft.data["tts"]["provider"] = tts.clone().into();
+        if tts == "voicekit" {
+            hint(ui, "Для озвучки используется тот же ключ Voice Kit.");
+        } else {
+            hint(ui, "Нужен установленный голос RHVoice в Windows SAPI. Интернет не нужен.");
+        }
+
+        if stt == "voicekit" || tts == "voicekit" {
+            ui.add_space(6.);
+            self.key_editor(ui, "voicekit");
+        }
     }
 
-    fn key_editor(&mut self, ui: &mut Ui, p: &str) {
-        let l = self.lang;
+    fn key_editor(&mut self, ui: &mut Ui, provider: &str) {
+        let (title, url, path) = match provider {
+            "gigachat" => ("Ключ GigaChat", "https://developers.sber.ru/docs/ru/gigachat/api/reference/rest/gigachat-api", Config::key_path("gigachat")),
+            _ => ("Ключ Voice Kit", "https://ttsapi.ru/account", Config::key_path("voicekit")),
+        };
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                let title = match p {
-                    "voicekit" => "Voice Kit API Key",
-                    "nvidia" => "NVIDIA API Key",
-                    _ => "API Key",
-                };
-                ui.label(bold(title, 16.));
+                ui.label(bold(title, 15.));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let url = match p {
-                        "voicekit" => "https://ttsapi.ru/account",
-                        "nvidia" => "https://build.nvidia.com/",
-                        _ => "https://ttsapi.ru/account",
-                    };
-                    ui.hyperlink_to(
-                        l.t("Получить ключ ↗", "Get API key ↗", "キーを取得 ↗", "获取密钥 ↗"),
-                        url,
-                    );
+                    ui.hyperlink_to("Получить ↗", url);
                 });
             });
-            self.edit(ui, &Config::key_path(p), "");
-            if self.draft.s(&Config::key_path(p)).is_empty() && !self.draft.key(p).is_empty() {
-                hint(ui, l.t(
-                    "Используется ключ из переменной окружения.",
-                    "Using the key from an environment variable.",
-                    "環境変数のキーを使用します。",
-                    "正在使用环境变量中的密钥。",
-                ));
-            }
-            if p == "voicekit" {
-                hint(ui, l.t(
-                    "Free: 150 минут распознавания и 5 000 символов синтеза в месяц. Потоковый STT/TTS в бесплатном тарифе недоступен.",
-                    "Free: 150 minutes of transcription and 5,000 synthesis characters per month. Streaming STT/TTS is not included in the free plan.",
-                    "無料枠: 月 150 分の認識と 5,000 文字の合成。ストリーミング STT/TTS は含まれません。",
-                    "免费额度：每月 150 分钟识别和 5,000 字符合成；免费套餐不包含流式 STT/TTS。",
-                ));
-                hint(ui, l.t(
-                    "Синтез Voice Kit заявлен для ru/en/zh/ja/ko/de/es/fr/it. Для остальных языков потребуется другой TTS.",
-                    "Voice Kit TTS lists ru/en/zh/ja/ko/de/es/fr/it. Other languages will need a different TTS provider.",
-                    "Voice Kit TTS は ru/en/zh/ja/ko/de/es/fr/it に対応しています。それ以外は別の TTS が必要です。",
-                    "Voice Kit TTS 标注支持 ru/en/zh/ja/ko/de/es/fr/it；其他语言需要更换 TTS。",
-                ));
-            }
+            self.edit(ui, &path, "");
         });
     }
 
