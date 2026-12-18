@@ -882,7 +882,7 @@ impl Studio {
         match translator.as_str() {
             "gigachat" => {
                 self.key_editor(ui, "gigachat");
-                hint(ui, "Freemium: до 50 млн токенов в год для Ultra, один поток. Нужен корневой сертификат Минцифры.");
+                hint(ui, "Freemium Lite: до 250 млн токенов в год, один поток. Только личное использование; нужен сертификат Минцифры.");
             }
             "gigachat_fallback" => {
                 self.key_editor(ui, "gigachat");
