@@ -322,8 +322,6 @@ pub struct Lane {
     pub rate: usize,
     pub translating: bool,
     pub speech_filter: AtomicBool,
-    pub nemotron: AtomicBool,
-    pub gpu_filter: Mutex<crate::audio::reuse::Status>,
     pub level: AtomicU32,
     pub wake: Notify,
     pub input: AudioQueue,
@@ -357,8 +355,6 @@ impl Lane {
             rate,
             translating,
             speech_filter: AtomicBool::new(false),
-            nemotron: AtomicBool::new(false),
-            gpu_filter: Mutex::default(),
             level: AtomicU32::new(0),
             wake: Notify::new(),
             input: AudioQueue::new(rate * 2 * 6),
@@ -629,8 +625,6 @@ impl Route {
             cfg.b(Config::speech_filter_path(inbound)),
             Ordering::Relaxed,
         );
-        lane.nemotron
-            .store(cfg.b(Config::nemotron_path(inbound)), Ordering::Relaxed);
         let mut this = Self {
             lane: lane.clone(),
             tasks: Vec::new(),
