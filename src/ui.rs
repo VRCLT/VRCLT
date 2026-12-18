@@ -1174,24 +1174,6 @@ impl Studio {
                 l.t("대화 자막", "Conversation", "会話字幕", "对话字幕"),
                 22.,
             ));
-            if self.cfg.speaker_ids(self.cfg.engine(true)) {
-                ui.label(
-                    RichText::new(l.t(
-                        "화자 분리 켜짐",
-                        "Speaker separation on",
-                        "話者分離オン",
-                        "说话人分离已开启",
-                    ))
-                    .size(13.)
-                    .color(MINT),
-                )
-                .on_hover_text(l.t(
-                    "화자 번호는 현재 연결에서 구분한 목소리입니다.",
-                    "Speaker numbers identify voices in this connection.",
-                    "話者番号は現在の接続内の声を区別します。",
-                    "说话人编号只在当前连接中区分声音。",
-                ));
-            }
             ui.checkbox(
                 &mut show_source,
                 l.t("원문 표시", "Show original", "原文を表示", "显示原文"),
