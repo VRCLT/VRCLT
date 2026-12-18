@@ -490,14 +490,11 @@ async fn translate(
         "argos" => translate_argos(local_argos, text, source, target).await,
         "gigachat_fallback" => match translate_gigachat(client, cfg, text, source, target).await {
             Ok(result) => Ok(result),
-            Err(primary) => match translate_mymemory(client, text, source, target).await {
-                Ok(result) => Ok(result),
-                Err(secondary) => translate_local_argos_fallback(local_argos, text, source, target)
-                    .await
-                    .map_err(|fallback| anyhow!(
-                        "GigaChat failed ({primary}); MyMemory failed ({secondary}); Argos fallback failed ({fallback})"
-                    )),
-            },
+            Err(primary) => translate_local_argos_fallback(local_argos, text, source, target)
+                .await
+                .map_err(|fallback| anyhow!(
+                    "GigaChat failed ({primary}); Argos fallback failed ({fallback})"
+                )),
         },
         _ => match translate_gigachat(client, cfg, text, source, target).await {
             Ok(result) => Ok(result),
