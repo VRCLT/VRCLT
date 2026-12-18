@@ -92,7 +92,6 @@ impl Menu {
             Command::Monitor(name) => return Some(Action::VoiceMonitor(name)),
             Command::Session => return Some(Action::StartSession),
             Command::Interface(code) => return Some(Action::Interface(code)),
-            Command::SpeakerContext => return Some(Action::SpeakerContext),
             Command::Nemotron(inbound) => return Some(Action::Nemotron(inbound)),
             Command::SpeechFilter(inbound) => return Some(Action::SpeechFilter(inbound)),
             Command::Target(inbound, code) => {
