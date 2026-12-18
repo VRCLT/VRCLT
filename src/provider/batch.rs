@@ -424,9 +424,7 @@ async fn process_utterance(
 
     // If recognition confirms that the utterance is already in its destination
     // language, discard it before translation and TTS (do not echo it back).
-    let source_code = language_code(&source_language);
-    let target_code = language_code(target_language);
-    if source_code != "auto" && !source_code.is_empty() && source_code == target_code {
+    if same_language(&source_language, target_language) {
         return Ok(());
     }
 
@@ -822,6 +820,20 @@ fn language_code(language: &str) -> String {
     }
 }
 
+fn same_language(source: &str, target: &str) -> bool {
+    let canonical = |language: &str| {
+        let value = language.trim().to_ascii_lowercase();
+        match value.as_str() {
+            "russian" | "русский" | "русский язык" => "ru".to_owned(),
+            "english" | "английский" | "английский язык" => "en".to_owned(),
+            _ => language_code(&value),
+        }
+    };
+    let from = canonical(source);
+    let to = canonical(target);
+    !from.is_empty() && from != "auto" && from == to
+}
+
 fn language_name(language: &str) -> String {
     let code = language_code(language);
     match code.as_str() {
@@ -977,6 +989,16 @@ fn wav_to_pcm24k(wav: &[u8]) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_language_is_skipped_for_codes_and_detected_language_names() {
+        assert!(same_language("ru-RU", "ru"));
+        assert!(same_language("Russian", "ru"));
+        assert!(same_language("Русский язык", "ru"));
+        assert!(same_language("English", "en"));
+        assert!(!same_language("auto", "ru"));
+        assert!(!same_language("en", "ru"));
+    }
 
     #[test]
     fn wav_header_has_expected_pcm_format() {
