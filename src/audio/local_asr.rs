@@ -26,6 +26,7 @@ type ModelFree = unsafe extern "C" fn(*mut c_void);
 type RecognizerNew = unsafe extern "C" fn(*mut c_void, f32) -> *mut c_void;
 type RecognizerFree = unsafe extern "C" fn(*mut c_void);
 type AcceptWaveform = unsafe extern "C" fn(*mut c_void, *const c_char, c_int) -> c_int;
+type RecognizerResult = unsafe extern "C" fn(*mut c_void) -> *const c_char;
 type FinalResult = unsafe extern "C" fn(*mut c_void) -> *const c_char;
 
 struct Api {
@@ -34,6 +35,7 @@ struct Api {
     recognizer_new: RecognizerNew,
     recognizer_free: RecognizerFree,
     accept_waveform: AcceptWaveform,
+    recognizer_result: RecognizerResult,
     final_result: FinalResult,
     model: *mut c_void,
 }
@@ -133,6 +135,9 @@ impl LocalAsr {
             let accept_waveform: AcceptWaveform = *library
                 .get::<AcceptWaveform>(b"vosk_recognizer_accept_waveform\0")
                 .context("В libvosk.dll отсутствует vosk_recognizer_accept_waveform")?;
+            let recognizer_result: RecognizerResult = *library
+                .get::<RecognizerResult>(b"vosk_recognizer_result\0")
+                .context("В libvosk.dll отсутствует vosk_recognizer_result")?;
             let final_result: FinalResult = *library
                 .get::<FinalResult>(b"vosk_recognizer_final_result\0")
                 .context("В libvosk.dll отсутствует vosk_recognizer_final_result")?;
@@ -146,6 +151,7 @@ impl LocalAsr {
                 recognizer_new,
                 recognizer_free,
                 accept_waveform,
+                recognizer_result,
                 final_result,
                 model: model_ptr,
             }))
@@ -169,7 +175,11 @@ impl LocalAsr {
                 pcm.as_ptr().cast::<c_char>(),
                 pcm.len() as c_int,
             );
-            let json_ptr = (api.final_result)(recognizer);
+            let json_ptr = if accepted != 0 {
+                (api.recognizer_result)(recognizer)
+            } else {
+                (api.final_result)(recognizer)
+            };
             let result = if json_ptr.is_null() {
                 Err(anyhow::anyhow!("Vosk вернул пустой результат"))
             } else {
@@ -180,7 +190,6 @@ impl LocalAsr {
                 Ok(text)
             };
             (api.recognizer_free)(recognizer);
-            let _ = accepted;
             result
         }
     }
