@@ -26,7 +26,7 @@
 | Сервис | Назначение | Бесплатный режим |
 |---|---|---|
 | [Voice Kit](https://ttsapi.ru/account) | Распознавание речи и TTS | 150 минут STT и 5 000 символов TTS в месяц; без потоковой обработки |
-| [GigaChat API](https://developers.sber.ru/studio/) | Перевод текста | Freemium для физических лиц; лимиты зависят от модели и условий аккаунта |
+| [GigaChat API](https://developers.sber.ru/studio/) | Перевод текста | Freemium для физлиц: до 365 млн токенов в год; только для личного некоммерческого использования |
 | [MyMemory](https://mymemory.translated.net/doc/usagelimits.php) | Резервный перевод | Без ключа, до 5 000 символов в сутки анонимно |
 
 **Рекомендуемая облачная связка:** Voice Kit → GigaChat → RHVoice. Voice Kit распознаёт короткие фразы, GigaChat переводит их, RHVoice озвучивает результат локально.
