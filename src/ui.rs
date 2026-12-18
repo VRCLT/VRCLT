@@ -897,7 +897,7 @@ impl Studio {
 
     fn key_editor(&mut self, ui: &mut Ui, provider: &str) {
         let (title, url, path) = match provider {
-            "gigachat" => ("Ключ GigaChat", "https://developers.sber.ru/docs/ru/gigachat/api/reference/rest/gigachat-api", Config::key_path("gigachat")),
+            "gigachat" => ("Ключ GigaChat", "https://developers.sber.ru/studio/", Config::key_path("gigachat")),
             _ => ("Ключ Voice Kit", "https://ttsapi.ru/account", Config::key_path("voicekit")),
         };
         card(ui, |ui| {
