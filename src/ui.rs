@@ -1686,7 +1686,6 @@ impl Studio {
                 } else {
                     (network, 1)
                 };
-                let refused = n == 1 && crate::provider::key_rejected(&s);
                 ui.colored_label(ALERT, s);
                 if ui
                     .link(l.t(
