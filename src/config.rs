@@ -290,7 +290,7 @@ mod tests {
 
         let cfg = Config::load(&path).unwrap();
         assert_eq!(cfg.s("/app/mode"), "discord");
-        assert_eq!(cfg.s("/provider"), "voicekit");
+        assert!(cfg.data.get("provider").is_none());
         assert_eq!(cfg.s("/inbound/provider"), "");
         assert_eq!(cfg.engine(false), "voicekit");
         assert_eq!(cfg.engine(true), "voicekit");
