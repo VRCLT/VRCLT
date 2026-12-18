@@ -161,7 +161,6 @@ pub enum Action {
     TextOnly(bool),
     StartSession,
     Interface(&'static str),
-    SpeakerContext,
     Translation(bool),
     Hold(bool),
     ToggleTranslation,
