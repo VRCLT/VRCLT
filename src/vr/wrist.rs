@@ -33,7 +33,7 @@ impl Layout {
         self.label(r(78, 12, 115, 53), "VRCLT", 38, true, TEXT);
         self.fill(r(201, 24, 1, 30), 0, LINE);
         let section = match menu.screen {
-            Screen::Live => "Voice Kit",
+            Screen::Live => l.t("Перевод", "Translation", "翻訳", "翻译"),
             Screen::Captions => l.t("자막 설정", "Caption settings", "字幕設定", "字幕设置"),
             Screen::Interface => l.interface_language(),
             Screen::Languages { inbound, .. } => {
