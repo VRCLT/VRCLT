@@ -4,7 +4,7 @@ mod updates;
 use crate::{
     audio,
     config::Config,
-    labels::{LANGUAGES, Lang, engine_name, lang_name, or},
+    labels::{LANGUAGES, Lang, lang_name, or},
     osc::{self, Action},
     platform,
     runtime::{Caption, Phase, Route},
@@ -831,13 +831,14 @@ impl Studio {
                 ui.horizontal(|ui| {
                     ui.label(l.t("Переводчик", "Translator", "翻訳サービス", "翻译服务"));
                     ComboBox::from_id_salt("translation-provider")
-                        .selected_text(if selected == "mymemory" {
-                            "MyMemory (без ключа)"
-                        } else {
-                            "NVIDIA NIM"
+                        .selected_text(match selected.as_str() {
+                            "mymemory" => "MyMemory (без ключа)",
+                            "nvidia_fallback" => "NVIDIA NIM → MyMemory fallback",
+                            _ => "NVIDIA NIM",
                         })
                         .show_ui(ui, |ui| {
                             ui.selectable_value(&mut selected, "nvidia".into(), "NVIDIA NIM");
+                            ui.selectable_value(&mut selected, "nvidia_fallback".into(), "NVIDIA NIM + MyMemory fallback");
                             ui.selectable_value(&mut selected, "mymemory".into(), "MyMemory (no API key)");
                         });
                 });
@@ -867,6 +868,17 @@ impl Studio {
                         "/nvidia/base_url",
                         l.t("Chat Completions URL (пусто = стандартный)", "Chat Completions URL (blank = default)", "Chat Completions URL (空欄 = 標準)", "Chat Completions URL（留空使用默认值）"),
                     );
+                    if selected == "nvidia_fallback" {
+                        hint(
+                            ui,
+                            l.t(
+                                "При ошибке или исчерпании лимита NVIDIA перевод будет повторён через MyMemory. Это снижает риск полного отказа, но резервный перевод может быть хуже по качеству.",
+                                "If NVIDIA fails or reaches its limit, translation is retried through MyMemory. This reduces hard failures, but fallback quality may be lower.",
+                                "NVIDIA が失敗または上限に達した場合、MyMemory で再試行します。完全な失敗を減らせますが、予備翻訳の品質は低い場合があります。",
+                                "如果 NVIDIA 失败或达到限额，将通过 MyMemory 重试。这样可降低整体失败概率，但备用翻译质量可能较低。",
+                            ),
+                        );
+                    }
                     hint(
                         ui,
                         l.t(
