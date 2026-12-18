@@ -13,7 +13,6 @@ pub enum Command {
     Session,
     Target(bool, String),
     Interface(&'static str),
-    SpeakerContext,
     SpeechFilter(bool),
     Nemotron(bool),
     Lane(usize),
@@ -93,7 +92,6 @@ impl Menu {
             Command::Monitor(name) => return Some(Action::VoiceMonitor(name)),
             Command::Session => return Some(Action::StartSession),
             Command::Interface(code) => return Some(Action::Interface(code)),
-            Command::SpeakerContext => return Some(Action::SpeakerContext),
             Command::Nemotron(inbound) => return Some(Action::Nemotron(inbound)),
             Command::SpeechFilter(inbound) => return Some(Action::SpeechFilter(inbound)),
             Command::Target(inbound, code) => {

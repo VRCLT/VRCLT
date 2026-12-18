@@ -33,12 +33,7 @@ impl Layout {
         self.label(r(78, 12, 115, 53), "VRCLT", 38, true, TEXT);
         self.fill(r(201, 24, 1, 30), 0, LINE);
         let section = match menu.screen {
-            Screen::Live => match v.cfg.engine(false) {
-                "soniox" => "Soniox",
-                "openai" => "GPT",
-                "qwen" => "Qwen",
-                _ => "Gemini",
-            },
+            Screen::Live => "Voice Kit",
             Screen::Captions => l.t("자막 설정", "Caption settings", "字幕設定", "字幕设置"),
             Screen::Interface => l.interface_language(),
             Screen::Languages { inbound, .. } => {
@@ -393,19 +388,6 @@ impl Layout {
             c.b("/overlay/show_source"),
             Command::Original,
         );
-        if c.engine(false) == "soniox" || c.engine(true) == "soniox" {
-            self.switch_line(
-                314,
-                l.t(
-                    "잠깐 멈춰도 화자 번호 유지",
-                    "Keep speaker IDs during pauses",
-                    "短い無音でも話者番号を維持",
-                    "短暂停顿时保留说话人编号",
-                ),
-                c.b("/soniox/keep_speaker_context"),
-                Command::SpeakerContext,
-            );
-        }
     }
     fn placement(&mut self, m: &Menu, v: &View, l: Lang) {
         for (i, (panel, id, label, subtitle, enabled)) in [
@@ -780,7 +762,7 @@ mod tests {
     fn console_mode_target_picker_and_settings_dispatch() {
         let mut menu = Menu::default();
         let mut v = view();
-        v.cfg.data["provider"] = "openai".into();
+        v.cfg.data["provider"] = "voicekit".into();
         let layout = Layout::build(&menu, &v, Lang::Ko);
         let at = |x: f32, y: f32| {
             layout
@@ -806,7 +788,7 @@ mod tests {
         let list = available(&v, true);
         assert!(
             list.iter()
-                .all(|code| crate::provider::supports_target("openai", code))
+                .all(|code| crate::provider::supports_target("voicekit", code))
         );
         let picker = Layout::build(&menu, &v, Lang::Ko);
         let cmd = picker
@@ -825,10 +807,6 @@ mod tests {
         assert!(matches!(
             menu.press(Command::Interface("ja"), &v, false),
             Some(Action::Interface("ja"))
-        ));
-        assert!(matches!(
-            menu.press(Command::SpeakerContext, &v, false),
-            Some(Action::SpeakerContext)
         ));
     }
 }

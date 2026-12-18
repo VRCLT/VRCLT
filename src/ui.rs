@@ -3,8 +3,8 @@ mod subtitles;
 mod updates;
 use crate::{
     audio,
-    config::{Config, ENGINES, GEMINI_MODELS},
-    labels::{LANGUAGES, Lang, engine_name, lang_name, or},
+    config::Config,
+    labels::{LANGUAGES, Lang, lang_name, or},
     osc::{self, Action},
     platform,
     runtime::{Caption, Phase, Route},
@@ -60,7 +60,6 @@ pub struct Studio {
     updates: crate::update::Updater,
     updates_open: bool,
     voice_help: bool,
-    voices: crate::voices::Voices,
     held: bool,
     tray: Option<TrayIcon>,
     overlay: subtitles::DesktopOverlay,
@@ -84,8 +83,8 @@ impl Studio {
             .map(|e| format!("{}  ({})", e, path.display()))
             .unwrap_or_default();
         let mut cfg = config.unwrap_or_default();
-        if !path.exists() && cfg.key("gemini").is_empty() {
-            cfg.data["provider"] = "soniox".into();
+        if !path.exists() && cfg.key("voicekit").is_empty() {
+            cfg.data["provider"] = "voicekit".into();
         }
         if let Some(mode) = profile {
             cfg.profile(&mode);
@@ -155,7 +154,6 @@ impl Studio {
             updates: Default::default(),
             updates_open: false,
             voice_help: false,
-            voices: Default::default(),
             held: false,
             tray,
             overlay,
@@ -288,14 +286,27 @@ impl Studio {
                 .into(),
             ));
         }
-        for i in [false, true] {
-            if c.translation_active(i) {
-                let p = c.engine(i);
-                let key = c.key(p);
-                if key.is_empty() || key.contains("://") {
-                    return Err((1, format!("{}  —  {}", engine_name(p), l.key_needed())));
-                }
+        let mut nvidia_required = false;
+        for inbound in [false, true] {
+            if !c.translation_active(inbound) {
+                continue;
             }
+            if c.key("voicekit").is_empty() {
+                return Err((1, format!("{}  —  {}", "Voice Kit", l.key_needed())));
+            }
+            nvidia_required |= c.s("/translation/provider") != "mymemory";
+            let speaks = if inbound {
+                c.b("/inbound/play_audio")
+            } else {
+                !c.b("/outbound/text_only") && c.b("/outbound/voice_output")
+            };
+            nvidia_required |= speaks && c.needs_nvidia_tts(inbound);
+        }
+        if nvidia_required && c.key("nvidia").is_empty() {
+            return Err((
+                1,
+                format!("{}  —  {}", "NVIDIA NIM / Magpie TTS", l.key_needed()),
+            ));
         }
         Ok(())
     }
@@ -803,286 +814,264 @@ impl Studio {
     }
     fn engine_form(&mut self, ui: &mut Ui) {
         let l = self.lang;
-        let picked = engines(ui, self.draft.engine(false), self.draft.gemini_model(), l);
-        if let Some(p) = picked {
-            self.draft.data["provider"] = p.into();
+        let picked = engines(ui, self.draft.engine(false), "", l);
+        if picked.is_some() {
+            self.draft.data["provider"] = "voicekit".into();
         }
-        let message = match self.draft.engine(false) {
-            "soniox" => l.t(
-                "화자별 자막과 번역 음성을 지원합니다. 사용량에 따라 과금됩니다.",
-                "Speaker labels and translated speech. Usage-based billing.",
-                "話者別字幕と翻訳音声に対応。従量課金です。",
-                "提供说话人字幕和翻译语音，按用量计费。",
+
+        hint(
+            ui,
+            l.t(
+                "Речь обрабатывается фразами: Voice Kit распознаёт аудио и синтезирует перевод, а отдельный сервис переводит текст.",
+                "Speech is processed phrase by phrase: Voice Kit handles recognition and speech synthesis, while a separate service translates the text.",
+                "音声はフレーズ単位で処理されます。Voice Kit が認識と音声合成を行い、別サービスがテキストを翻訳します。",
+                "语音按短句处理：Voice Kit 负责识别和语音合成，另一个服务负责文本翻译。",
             ),
-            "gemini" => l.t(
-                "Google AI Studio의 무료 등급 한도 안에서 사용할 수 있습니다.",
-                "Available within Google AI Studio’s free-tier limits.",
-                "Google AI Studio の無料枠で利用できます。",
-                "可在 Google AI Studio 免费层限额内使用。",
-            ),
-            "qwen" => l.t(
-                "Alibaba Cloud Model Studio에서 발급받은 키를 사용합니다.",
-                "Use an Alibaba Cloud Model Studio API key.",
-                "Alibaba Cloud Model Studio のキーを使用します。",
-                "使用阿里云百炼的 API 密钥。",
-            ),
-            _ => l.t(
-                "OpenAI API 키로 GPT 실시간 음성 번역을 연결합니다.",
-                "Connect GPT realtime translation with an OpenAI API key.",
-                "OpenAI のキーで GPT リアルタイム翻訳に接続します。",
-                "使用 OpenAI API 密钥连接 GPT 实时翻译。",
-            ),
-        };
-        hint(ui, message);
-        let p = self.draft.engine(false).to_owned();
-        self.key_editor(ui, &p);
-        if p == "soniox" || self.draft.engine(true) == "soniox" {
-            self.voices.panel(ui, &mut self.draft, l, &self.rt);
-        }
+        );
+        self.key_editor(ui, "voicekit");
+
         ui.collapsing(
             l.t(
-                "자막 엔진 및 상세 옵션",
-                "Caption engine and advanced options",
-                "字幕エンジンと詳細設定",
-                "字幕引擎和高级选项",
+                "Сервис текстового перевода",
+                "Text translation service",
+                "テキスト翻訳サービス",
+                "文本翻译服务",
             ),
             |ui| {
-                let path = "/inbound/provider";
-                let mut selected = self.draft.s(path).to_owned();
-                let same = l.t(
-                    "내 말 번역과 동일",
-                    "Same as outgoing",
-                    "送信側と同じ",
-                    "与语音翻译相同",
-                );
-                ComboBox::from_id_salt(path)
-                    .selected_text(if selected.is_empty() {
-                        same
-                    } else {
-                        engine_name(&selected)
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut selected, String::new(), same);
-                        for p in ENGINES {
-                            ui.selectable_value(&mut selected, p.into(), engine_name(p));
-                        }
-                    });
-                self.draft.data["inbound"]["provider"] = selected.clone().into();
-                if !selected.is_empty() && selected != p {
-                    self.key_editor(ui, &selected);
-                }
-                let inbound = self.draft.engine(true).to_owned();
-                for (direction, engine, label) in [
-                    (
-                        "outbound",
-                        p.as_str(),
-                        l.t(
-                            "내가 말하는 언어",
-                            "My spoken language",
-                            "自分が話す言語",
-                            "我说的语言",
-                        ),
-                    ),
-                    (
-                        "inbound",
-                        inbound.as_str(),
-                        l.t(
-                            "상대가 말하는 언어",
-                            "Other speakers’ language",
-                            "相手が話す言語",
-                            "对方说的语言",
-                        ),
-                    ),
-                ] {
-                    if engine == "qwen" && self.draft.s("/qwen/model").contains("3.5") {
-                        let mut current = self
-                            .draft
-                            .s(&format!("/{direction}/source_language"))
-                            .to_owned();
-                        let default = l.t(
-                            "기본값 (영어)",
-                            "Default (English)",
-                            "既定 (英語)",
-                            "默认 (英语)",
+                let mut selected = self.draft.s("/translation/provider").to_owned();
+                ui.horizontal(|ui| {
+                    ui.label(l.t("Переводчик", "Translator", "翻訳サービス", "翻译服务"));
+                    ComboBox::from_id_salt("translation-provider")
+                        .selected_text(match selected.as_str() {
+                            "mymemory" => "MyMemory (без ключа)",
+                            "nvidia_fallback" => "NVIDIA NIM → MyMemory fallback",
+                            _ => "NVIDIA NIM",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut selected, "nvidia".into(), "NVIDIA NIM");
+                            ui.selectable_value(
+                                &mut selected,
+                                "nvidia_fallback".into(),
+                                "NVIDIA NIM + MyMemory fallback",
+                            );
+                            ui.selectable_value(
+                                &mut selected,
+                                "mymemory".into(),
+                                "MyMemory (no API key)",
+                            );
+                        });
+                });
+                self.draft.data["translation"]["provider"] = selected.clone().into();
+                if selected == "mymemory" {
+                    card(ui, |ui| {
+                        hint(
+                            ui,
+                            l.t(
+                                "MyMemory не требует API-ключа. Анонимный лимит — 5 000 символов в сутки; с email документация указывает до 50 000 символов. Если исходный язык пустой, сначала вызывается Voice Kit /v1/detect-language — ключу нужен scope analysis. Укажи язык вручную, чтобы не делать этот запрос. Качество зависит от языковой пары.",
+                                "MyMemory needs no API key. Anonymous use is limited to 5,000 characters/day; its documentation lists up to 50,000/day with a valid email. When source language is blank, Voice Kit /v1/detect-language is called first; the Voice Kit key needs the analysis scope. Set a source language manually to avoid that extra request. Machine-translation quality varies by language pair.",
+                                "MyMemory は API キー不要です。匿名利用は 1 日 5,000 文字、メール登録時は最大 50,000 文字/日です。入力言語が空欄の場合は Voice Kit の detect-language を呼び出します (analysis scope が必要)。手動で入力すると追加リクエストを避けられます。",
+                                "MyMemory 无需 API 密钥。匿名每日限额为 5,000 字符，提供有效邮箱后最高为 50,000 字符。若源语言留空，会调用 Voice Kit detect-language（密钥需要 analysis scope）；手动填写源语言可避免额外请求。",
+                            ),
                         );
-                        ui.horizontal(|ui| {
-                            ui.label(label);
-                            ComboBox::from_id_salt(("source-language", direction))
-                                .selected_text(named(or(lang_name(&current), default)))
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut current, String::new(), default);
-                                    for &(code, _) in LANGUAGES {
-                                        ui.selectable_value(
-                                            &mut current,
-                                            code.into(),
-                                            named(lang_name(code)),
-                                        );
-                                    }
-                                });
-                        });
-                        self.draft.data[direction]["source_language"] = current.into();
+                        self.edit(
+                            ui,
+                            "/translation/mymemory_email",
+                            l.t("Email (необязательно)", "Email (optional)", "メール (任意)", "邮箱（可选）"),
+                        );
+                    });
+                } else {
+                    self.key_editor(ui, "nvidia");
+                    self.edit(ui, "/nvidia/model", "NVIDIA model ID");
+                    self.edit(
+                        ui,
+                        "/nvidia/base_url",
+                        l.t(
+                            "Chat Completions URL (пусто = стандартный)",
+                            "Chat Completions URL (blank = default)",
+                            "Chat Completions URL (空欄 = 標準)",
+                            "Chat Completions URL（留空使用默认值）",
+                        ),
+                    );
+                    if selected == "nvidia_fallback" {
+                        hint(
+                            ui,
+                            l.t(
+                                "При ошибке или исчерпании лимита NVIDIA перевод будет повторён через MyMemory. Это снижает риск полного отказа, но резервный перевод может быть хуже по качеству.",
+                                "If NVIDIA fails or reaches its limit, translation is retried through MyMemory. This reduces hard failures, but fallback quality may be lower.",
+                                "NVIDIA が失敗または上限に達した場合、MyMemory で再試行します。完全な失敗を減らせますが、予備翻訳の品質は低い場合があります。",
+                                "如果 NVIDIA 失败或达到限额，将通过 MyMemory 重试。这样可降低整体失败概率，但备用翻译质量可能较低。",
+                            ),
+                        );
                     }
-                }
-                if p == "gemini" || inbound == "gemini" {
-                    let model = self.draft.s("/model").to_owned();
-                    ComboBox::from_id_salt("gemini-model")
-                        .selected_text(format!("Gemini {}", self.draft.gemini_model()))
-                        .show_ui(ui, |ui| {
-                            for (id, name) in GEMINI_MODELS {
-                                let name = format!("Gemini {name}");
-                                if ui.selectable_label(model == id, name).clicked() {
-                                    self.draft.data["model"] = id.into();
-                                }
-                            }
-                        });
-                }
-                if p == "qwen" || inbound == "qwen" {
-                    let model = self.draft.s("/qwen/model").to_owned();
-                    ComboBox::from_id_salt("qwen-model")
-                        .selected_text(&model)
-                        .show_ui(ui, |ui| {
-                            for option in [
-                                "qwen3.8-livetranslate-flash-realtime",
-                                "qwen3.5-livetranslate-flash-realtime",
-                            ] {
-                                if ui.selectable_label(model == option, option).clicked() {
-                                    self.draft.data["qwen"]["model"] = option.into();
-                                }
-                            }
-                        });
-                    self.edit(ui, "/qwen/workspace_id", "Qwen workspace ID");
-                    self.edit(ui, "/qwen/endpoint", "Qwen region (intl / beijing)");
-                }
-                if p == "soniox" || inbound == "soniox" {
-                    self.check(
+                    hint(
                         ui,
-                        "/soniox/keep_speaker_context",
                         l.t(
-                            "잠깐 멈춰도 화자 번호 유지",
-                            "Keep speaker IDs during pauses",
-                            "短い無音中は話者番号を保持",
-                            "短暂停顿时保留说话人编号",
+                            "Hosted NVIDIA NIM Developer endpoints предназначены для разработки и тестирования; доступность и лимиты зависят от выбранной модели и аккаунта.",
+                            "Hosted NVIDIA NIM Developer endpoints are intended for development and testing; availability and limits depend on the selected model and account.",
+                            "NVIDIA NIM Developer のホストエンドポイントは開発・テスト向けです。利用可否と上限はモデルとアカウントによります。",
+                            "NVIDIA NIM Developer 托管端点用于开发和测试；可用性与限额取决于所选模型和账户。",
                         ),
-                    );
-                    self.check(
-                        ui,
-                        "/soniox/quick_endpoints",
-                        l.t(
-                            "문장을 더 빨리 확정 (더 잘게 나뉠 수 있음)",
-                            "Finalize sentences sooner (may split them more)",
-                            "文をより早く確定 (細かく分かれることがあります)",
-                            "更快确定句子 (可能分得更细)",
-                        ),
-                    );
-                    ui.collapsing(
-                        l.t(
-                            "목소리 이름이나 ID 직접 지정",
-                            "Enter voice name or ID",
-                            "音声名や ID を指定",
-                            "手动指定声音名称或 ID",
-                        ),
-                        |ui| self.edit(ui, "/soniox/voice", ""),
                     );
                 }
+            },
+        );
+
+        let tts_provider = self.draft.s("/tts/provider").to_owned();
+        let magpie_tts_needed = [false, true].into_iter().any(|inbound| {
+            let speaks = if inbound {
+                self.draft.b("/inbound/play_audio")
+            } else {
+                !self.draft.b("/outbound/text_only")
+                    && self.draft.b("/outbound/voice_output")
+            };
+            self.draft.translation_active(inbound)
+                && speaks
+                && self.draft.needs_nvidia_tts(inbound)
+        });
+        ui.collapsing(
+            l.t(
+                "Параметры голоса и терминов",
+                "Voice, TTS and glossary",
+                "音声と TTS と用語集",
+                "语音、TTS 和术语表",
+            ),
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(l.t("Синтез речи", "Speech synthesis", "音声合成", "语音合成"));
+                    let mut selected = tts_provider.clone();
+                    ComboBox::from_id_salt("tts-provider")
+                        .selected_text(match selected.as_str() {
+                            "voicekit" => "Voice Kit only",
+                            "nvidia_magpie" => "NVIDIA Magpie only",
+                            _ => "Auto (Voice Kit + Magpie)",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut selected, "auto".into(), "Auto (recommended)");
+                            ui.selectable_value(&mut selected, "voicekit".into(), "Voice Kit only");
+                            ui.selectable_value(
+                                &mut selected,
+                                "nvidia_magpie".into(),
+                                "NVIDIA Magpie only",
+                            );
+                        });
+                    self.draft.data["tts"]["provider"] = selected.into();
+                });
+                hint(ui, l.t(
+                    "Auto: Voice Kit для русского и ещё 8 языков; Magpie добавляет в первую очередь вьетнамский, хинди, арабский и португальский, если NVIDIA endpoint имеет доступ к модели.",
+                    "Auto: Voice Kit for Russian and eight other languages; Magpie adds Vietnamese, Hindi, Arabic and Portuguese when your NVIDIA endpoint has model access.",
+                    "自動: ロシア語など 9 言語は Voice Kit、Magpie は NVIDIA endpoint が利用可能ならベトナム語、ヒンディー語、アラビア語、ポルトガル語を追加します。",
+                    "自动：俄语等 9 种语言使用 Voice Kit；NVIDIA endpoint 可访问模型时，Magpie 额外支持越南语、印地语、阿拉伯语和葡萄牙语。",
+                ));
+                self.edit(ui, "/voicekit/voice", "Voice Kit voice ID (for example preset_anna)");
+                self.edit(
+                    ui,
+                    "/nvidia/tts_voice",
+                    "NVIDIA Magpie voice ID (optional; leave blank for model default)",
+                );
+                self.edit(
+                    ui,
+                    "/nvidia/tts_base_url",
+                    "NVIDIA Magpie endpoint URL (blank = hosted NVIDIA endpoint)",
+                );
+                if (magpie_tts_needed || tts_provider == "auto" || tts_provider == "nvidia_magpie")
+                    && self.draft.s("/translation/provider") == "mymemory"
+                {
+                    self.key_editor(ui, "nvidia");
+                    hint(ui, l.t(
+                        "В режиме Auto этот ключ необязателен для русского и других языков Voice Kit; он позволит перейти на Magpie, если исчерпан лимит TTS Voice Kit и язык поддерживается Magpie.",
+                        "In Auto mode this key is optional for Russian and other Voice Kit languages; it enables Magpie fallback if Voice Kit TTS quota is exhausted and the target language is supported.",
+                        "Auto モードではロシア語など Voice Kit 対応言語に必須ではありません。Voice Kit の TTS 枠が尽きた場合の Magpie フォールバックに使います。",
+                        "Auto 模式下，俄语等 Voice Kit 支持的语言不强制要求此密钥；Voice Kit TTS 配额耗尽且目标语言受支持时可回退到 Magpie。",
+                    ));
+                }
+                hint(ui, l.t(
+                    "Magpie не поддерживает русский. Для русского оставь Auto или Voice Kit. Для языков вне списков Voice Kit и Magpie синтез не гарантирован — останется текст. Бесплатность hosted Magpie зависит от NVIDIA-аккаунта и квот.",
+                    "Magpie does not support Russian. Keep Auto or Voice Kit for Russian. Targets outside the Voice Kit and Magpie language lists remain text-only. Hosted Magpie access and free quota depend on your NVIDIA account.",
+                    "Magpie はロシア語に対応していません。ロシア語には Auto または Voice Kit を使用してください。両サービスの対象外の言語はテキストのみです。Hosted Magpie の利用可否と無料枠は NVIDIA アカウントに依存します。",
+                    "Magpie 不支持俄语。俄语请使用 Auto 或 Voice Kit。Voice Kit 和 Magpie 语言列表之外的目标语言仅显示文本。Hosted Magpie 的可用性和免费额度取决于 NVIDIA 账户。",
+                ));
+                self.edit(
+                    ui,
+                    "/outbound/source_language",
+                    l.t(
+                        "Мой язык (пусто — автоопределение)",
+                        "My language (blank = auto-detect)",
+                        "自分の言語 (空欄 = 自動検出)",
+                        "我的语言（留空自动检测）",
+                    ),
+                );
+                self.edit(
+                    ui,
+                    "/inbound/source_language",
+                    l.t(
+                        "Язык собеседников (пусто — автоопределение)",
+                        "Other speakers' language (blank = auto-detect)",
+                        "相手の言語 (空欄 = 自動検出)",
+                        "其他说话者的语言（留空自动检测）",
+                    ),
+                );
                 self.edit(
                     ui,
                     "/outbound/glossary",
                     l.t(
-                        "번역 용어 (원문=번역)",
-                        "Glossary (source=translation)",
-                        "用語集 (原文=訳文)",
-                        "术语 (原文=译文)",
+                        "Словарь терминов (NVIDIA NIM; MyMemory его игнорирует)",
+                        "Glossary (used by NVIDIA NIM; MyMemory ignores it)",
+                        "用語集 (NVIDIA NIM で使用、MyMemory は無視)",
+                        "术语表（NVIDIA NIM 使用；MyMemory 忽略）",
                     ),
                 );
             },
         );
     }
+
     fn key_editor(&mut self, ui: &mut Ui, p: &str) {
         let l = self.lang;
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(bold(&format!("{} API Key", engine_name(p)), 16.));
+                let title = match p {
+                    "voicekit" => "Voice Kit API Key",
+                    "nvidia" => "NVIDIA API Key",
+                    _ => "API Key",
+                };
+                ui.label(bold(title, 16.));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let url = match p {
+                        "voicekit" => "https://ttsapi.ru/account",
+                        "nvidia" => "https://build.nvidia.com/",
+                        _ => "https://ttsapi.ru/account",
+                    };
                     ui.hyperlink_to(
-                        l.t(
-                            "키 발급 페이지 ↗",
-                            "Get API key ↗",
-                            "キーを取得 ↗",
-                            "获取密钥 ↗",
-                        ),
-                        match p {
-                            "gemini" => "https://aistudio.google.com/apikey",
-                            "soniox" => "https://console.soniox.com/",
-                            "openai" => "https://platform.openai.com/api-keys",
-                            _ if self.draft.s("/qwen/endpoint") == "beijing" => {
-                                "https://bailian.console.aliyun.com/?tab=model#/api-key"
-                            }
-                            _ => "https://modelstudio.console.alibabacloud.com/?tab=model#/api-key",
-                        },
+                        l.t("Получить ключ ↗", "Get API key ↗", "キーを取得 ↗", "获取密钥 ↗"),
+                        url,
                     );
                 });
             });
             self.edit(ui, &Config::key_path(p), "");
             if self.draft.s(&Config::key_path(p)).is_empty() && !self.draft.key(p).is_empty() {
-                hint(
-                    ui,
-                    l.t(
-                        "환경 변수의 키를 사용합니다.",
-                        "Using key from environment.",
-                        "環境変数のキーを使用します。",
-                        "使用环境变量中的密钥。",
-                    ),
-                );
+                hint(ui, l.t(
+                    "Используется ключ из переменной окружения.",
+                    "Using the key from an environment variable.",
+                    "環境変数のキーを使用します。",
+                    "正在使用环境变量中的密钥。",
+                ));
             }
-            if p == "soniox" {
-                self.soniox_region(ui);
+            if p == "voicekit" {
+                hint(ui, l.t(
+                    "Free: 150 минут распознавания и 5 000 символов синтеза в месяц. Потоковый STT/TTS в бесплатном тарифе недоступен.",
+                    "Free: 150 minutes of transcription and 5,000 synthesis characters per month. Streaming STT/TTS is not included in the free plan.",
+                    "無料枠: 月 150 分の認識と 5,000 文字の合成。ストリーミング STT/TTS は含まれません。",
+                    "免费额度：每月 150 分钟识别和 5,000 字符合成；免费套餐不包含流式 STT/TTS。",
+                ));
+                hint(ui, l.t(
+                    "Синтез Voice Kit заявлен для ru/en/zh/ja/ko/de/es/fr/it. Для остальных языков потребуется другой TTS.",
+                    "Voice Kit TTS lists ru/en/zh/ja/ko/de/es/fr/it. Other languages will need a different TTS provider.",
+                    "Voice Kit TTS は ru/en/zh/ja/ko/de/es/fr/it に対応しています。それ以外は別の TTS が必要です。",
+                    "Voice Kit TTS 标注支持 ru/en/zh/ja/ko/de/es/fr/it；其他语言需要更换 TTS。",
+                ));
             }
         });
     }
-    /// The region sits with the key because a Soniox key belongs to one region.
-    fn soniox_region(&mut self, ui: &mut Ui) {
-        let l = self.lang;
-        let regions = [
-            (
-                "",
-                l.t(
-                    "미국 (기본)",
-                    "United States (default)",
-                    "米国 (既定)",
-                    "美国 (默认)",
-                ),
-            ),
-            (
-                "eu",
-                l.t("유럽 (EU)", "European Union", "欧州 (EU)", "欧盟"),
-            ),
-            ("jp", l.t("일본", "Japan", "日本", "日本")),
-            ("in", l.t("인도", "India", "インド", "印度")),
-        ];
-        let saved = self.draft.s("/soniox/region").to_owned();
-        let region = regions.iter().find(|r| r.0 == saved).unwrap_or(&regions[0]);
-        ui.horizontal(|ui| {
-            ui.label(l.t("지역", "Region", "リージョン", "区域"));
-            ComboBox::from_id_salt("soniox-region")
-                .selected_text(region.1)
-                .show_ui(ui, |ui| {
-                    for (id, name) in regions {
-                        if ui.selectable_label(region.0 == id, name).clicked() {
-                            self.draft.data["soniox"]["region"] = id.into();
-                        }
-                    }
-                });
-        });
-        hint(
-            ui,
-            l.t(
-                "키는 발급한 Soniox 프로젝트의 지역에서만 쓸 수 있습니다. 가까운 지역의 프로젝트에서 받은 키일수록 응답이 빠릅니다.",
-                "A key works only in the region of the Soniox project that issued it. A key from a project in a nearer region answers sooner.",
-                "キーは、発行した Soniox プロジェクトのリージョンでのみ使えます。近いリージョンのプロジェクトのキーほど応答が速くなります。",
-                "密钥只能在签发它的 Soniox 项目所在区域使用。项目所在区域越近，响应越快。",
-            ),
-        );
-    }
+
     fn audio_form(&mut self, ui: &mut Ui, ctx: &Context) {
         let l = self.lang;
         hint(
@@ -1278,7 +1267,7 @@ impl Studio {
         });
         self.checklist(ui, ctx);
         ui.label(bold(l.step(1), 16.));
-        if let Some(p) = engines(ui, self.cfg.engine(false), self.cfg.gemini_model(), l) {
+        if let Some(p) = engines(ui, self.cfg.engine(false), "", l) {
             self.setup_page(1);
             self.draft.data["provider"] = p.into();
             self.error.clear();
@@ -1699,9 +1688,6 @@ impl Studio {
                 };
                 let refused = n == 1 && crate::provider::key_rejected(&s);
                 ui.colored_label(ALERT, s);
-                if refused && self.cfg.engine(inbound) == "soniox" {
-                    hint(ui, l.soniox_region_check());
-                }
                 if ui
                     .link(l.t(
                         "연결 설정 열기",
@@ -1902,19 +1888,7 @@ impl eframe::App for Studio {
                             self.cfg.data["outbound"]["text_only"].clone();
                     }
                 }
-                Action::SpeakerContext => {
-                    let mut c = self.cfg.clone();
-                    let on = !c.b("/soniox/keep_speaker_context");
-                    c.data["soniox"]["keep_speaker_context"] = on.into();
-                    if self.save(c) {
-                        self.draft.data["soniox"]["keep_speaker_context"] = on.into();
-                        for i in 0..2 {
-                            if self.cfg.engine(i == 1) == "soniox" {
-                                self.route(i, ctx);
-                            }
-                        }
-                    }
-                }
+
                 Action::Nemotron(inbound) => self.toggle_filter_option(inbound, true),
                 Action::SpeechFilter(inbound) => self.toggle_filter_option(inbound, false),
                 Action::StartSession => {
@@ -2045,7 +2019,6 @@ impl eframe::App for Studio {
             && self.tray.is_some()
             && self.cfg.s("/ui/close_action") == "tray"
         {
-            self.voices.close();
             self.checks.close();
             self.overlay.finish_edit();
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -2138,8 +2111,6 @@ impl eframe::App for Studio {
                 self.voice_help = false;
             }
         }
-        self.voices
-            .dialog(ctx, &mut self.draft, self.lang, &self.rt);
         if self.about {
             Window::new("VRCLT")
                 .open(&mut self.about)

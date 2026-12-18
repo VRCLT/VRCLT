@@ -362,7 +362,7 @@ impl Lane {
             level: AtomicU32::new(0),
             wake: Notify::new(),
             input: AudioQueue::new(rate * 2 * 6),
-            tts: Arc::new(AudioQueue::new(24000 * 2 * 8)),
+            tts: Arc::new(AudioQueue::new(24000 * 2 * 45)),
             monitor: Mutex::default(),
             voice_volume: AtomicU32::new(100),
             last_voice: Mutex::default(),
@@ -606,11 +606,7 @@ impl Route {
             speak,
             passthrough,
         } = route;
-        let rate = if cfg.engine(inbound) == "openai" {
-            24000
-        } else {
-            16000
-        };
+        let rate = 16000;
         let mut lane = Lane::new(
             inbound,
             rate,
@@ -690,7 +686,7 @@ impl Route {
             && !cfg.b("/outbound/text_only")
             && cfg.b("/outbound/voice_output")
             && !name.is_empty();
-        let queue = enabled.then(|| Arc::new(AudioQueue::new(24000 * 2 * 8)));
+        let queue = enabled.then(|| Arc::new(AudioQueue::new(24000 * 2 * 45)));
         self.lane.replace_monitor(queue.clone());
         self.workers.retain(|worker| !worker.is_finished());
         if let Some(q) = queue {

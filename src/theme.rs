@@ -379,78 +379,55 @@ pub fn choice(ui: &mut Ui, id: &str, title: &str, description: &str, selected: b
 pub fn engines(
     ui: &mut Ui,
     selected: &str,
-    gemini: &str,
+    _legacy_model: &str,
     l: crate::labels::Lang,
 ) -> Option<&'static str> {
-    let mut picked = None;
-    ui.columns(4, |cols| {
-        for (col, (id, name, model, tag)) in cols.iter_mut().zip([
-            (
-                "soniox",
-                "Soniox",
-                "Speech-to-Text + TTS",
-                l.t("가장 추천", "Top pick", "一番おすすめ", "首选推荐"),
-            ),
-            (
-                "gemini",
-                "Gemini",
-                gemini,
-                l.t("무료 추천", "Free tier", "無料枠", "免费推荐"),
-            ),
-            ("qwen", "Qwen", "LiveTranslate", ""),
-            ("openai", "GPT", "OpenAI Realtime", ""),
-        ]) {
-            let active = selected == id;
-            let (r, response) =
-                col.allocate_exact_size(vec2(col.available_width(), 76.), Sense::click());
-            let p = col.painter();
-            let border = if active || response.has_focus() {
-                SKY
-            } else if response.hovered() {
-                MUTE
-            } else {
-                LINE
-            };
-            p.rect(
-                r,
-                7,
-                if active { SOFT } else { PAPER },
-                Stroke::new(if active { 1.6_f32 } else { 1_f32 }, border),
-                StrokeKind::Inside,
-            );
-            let x = r.left() + 14.;
-            let y = r.top() + 13.;
-            p.text(
-                pos2(x, y),
-                Align2::LEFT_TOP,
-                name,
-                FontId::new(24., FontFamily::Name("Heading".into())),
-                TEXT,
-            );
-            if !tag.is_empty() {
-                p.text(
-                    pos2(r.right() - 11., y + 2.),
-                    Align2::RIGHT_TOP,
-                    tag,
-                    FontId::proportional(12.),
-                    if id == "soniox" { MINT } else { SKY },
-                );
-            }
-            p.text(
-                pos2(x, r.bottom() - 12.),
-                Align2::LEFT_BOTTOM,
-                model,
-                FontId::proportional(14.),
-                MUTE,
-            );
-            response
-                .widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, active, name));
-            if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                picked = Some(id);
-            }
-        }
+    let active = selected == "voicekit";
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 76.), Sense::click());
+    let painter = ui.painter();
+    let border = if active || response.has_focus() {
+        SKY
+    } else if response.hovered() {
+        MUTE
+    } else {
+        LINE
+    };
+    painter.rect(
+        rect,
+        7,
+        if active { SOFT } else { PAPER },
+        Stroke::new(if active { 1.6_f32 } else { 1_f32 }, border),
+        StrokeKind::Inside,
+    );
+    let x = rect.left() + 16.;
+    painter.text(
+        pos2(x, rect.top() + 13.),
+        Align2::LEFT_TOP,
+        "Voice Kit + translation chain",
+        FontId::new(22., FontFamily::Name("Heading".into())),
+        TEXT,
+    );
+    painter.text(
+        pos2(x, rect.bottom() - 12.),
+        Align2::LEFT_BOTTOM,
+        l.t(
+            "무료 REST STT/TTS · NVIDIA NIM 또는 MyMemory 번역",
+            "Free REST speech-to-text / text-to-speech · NVIDIA NIM or MyMemory translation",
+            "無料 REST STT/TTS · NVIDIA NIM または MyMemory 翻訳",
+            "免费 REST 语音识别/合成 · NVIDIA NIM 或 MyMemory 翻译",
+        ),
+        FontId::proportional(14.),
+        MUTE,
+    );
+    response.widget_info(|| {
+        WidgetInfo::selected(WidgetType::RadioButton, true, active, "Voice Kit + translation chain")
     });
-    picked
+    if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        Some("voicekit")
+    } else {
+        None
+    }
 }
 pub fn meter(ui: &mut Ui, level: u32, inbound: bool) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::hover());

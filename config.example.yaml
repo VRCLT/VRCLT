@@ -1,53 +1,31 @@
 # vrclt configuration example
-# Developer reference config. The standalone exe stores user settings in AppData.
+# The standalone exe stores user settings in AppData.
 # Set VRCLT_CONFIG to an alternate YAML path to use a separate configuration.
-# Leave api_key empty to use the GEMINI_API_KEY environment variable instead.
-provider: gemini             # gemini | qwen | openai | soniox (BOTH pipelines)
-api_key: ""                  # Gemini API key (Google AI Studio)
-model: gemini-4-live-translate   # or gemini-3.5-live-translate-preview (previous model)
-config_version: 1            # written by the app; marks which upgrades already ran
+# Free speech processing: Voice Kit (short-phrase REST STT/TTS).
+# Translation: NVIDIA NIM (recommended) or MyMemory (no key, strict daily quota).
+provider: voicekit
+config_version: 2
 
-qwen:                        # Alibaba Cloud Model Studio (DashScope) realtime
-  api_key: ""                # empty -> DASHSCOPE_API_KEY env var; keys are region-bound!
-  model: qwen3.8-livetranslate-flash-realtime  # auto source language + speaker IDs;
-                             # qwen3.5-livetranslate-flash-realtime still works
-  endpoint: intl             # intl (Singapore) | beijing (mainland China)
-  workspace_id: ""           # Model Studio workspace ID ({id}.<region>.maas domain).
-                             # REQUIRED for intl; beijing may leave it empty
-  base_url: ""               # advanced: full wss:// URL override
-  voice_clone: once          # server-side speaker-voice cloning (Gemini-style voice
-                             # replication): once (session start; low latency) |
-                             # always (per response; multi-speaker, slower) | off
-  voice: ""                  # when voice_clone is off: "" = model default voice,
-                             # or a pre-cloned voice ID (qwen-translate-vc-...)
+voicekit:
+  api_key: ""                 # also reads VOICEKIT_API_KEY
+  voice: preset_anna          # choose a voice from https://ttsapi.ru/docs
+  # Free tier: 150 audio minutes and 5,000 TTS characters per month; no streaming.
 
-openai:                      # OpenAI realtime translation (/v1/realtime/translations)
-  api_key: ""                # empty -> OPENAI_API_KEY env var
-  model: gpt-realtime-translate   # speech-to-speech; ONE target language per session,
-                             # and it speaks only en es pt fr ja ru zh de ko hi id vi it
-  transcribe_model: gpt-realtime-whisper   # source ASR for OUTBOUND; the chatbox needs
-                             # it to print the original above the translation
-  inbound_transcribe_model: ""   # source ASR for SUBTITLES; "" = translation only
-                             # (both are billed per minute on top of the translation)
-  noise_reduction: near_field  # near_field (headset) | far_field (room mic) | "" = off
-                             # note: source_language is ignored - always auto-detected
+nvidia:
+  api_key: ""                 # also reads NVIDIA_API_KEY
+  model: qwen/qwen4-35b-a3b
+  base_url: ""                # blank = https://integrate.api.nvidia.com/v1/chat/completions
+  tts_base_url: ""            # blank = hosted NVIDIA Magpie TTS endpoint
+  tts_voice: ""               # optional Magpie voice ID from /v1/audio/list_voices
 
-soniox:                      # Soniox streaming speech recognition + translation
-  api_key: ""                # empty -> SONIOX_API_KEY env var
-  model: stt-rt-v6
-  tts_model: tts-rt-v2        # used only when translated voice is enabled
-  voice: Daniel             # stock voice name, or a cloned voice ID (a UUID;
-                             # Settings > Soniox voice > Clone voice creates one)
-                             # spoken languages are automatically identified for each direction
-                             # glossary source=target pairs are supported
-                             # speaker diarization is enabled; IDs are session-local
-  region: ""                 # "" = United States | eu | jp | in. A key works only in the region
-                             # of the project that issued it; a nearer region answers sooner
-  quick_endpoints: false     # true = finalize sentences sooner (Soniox's low-latency endpoint
-                             # settings); long speech is split into more, shorter sentences
-  keep_speaker_context: true # preserve the session/IDs through short pauses
-  speaker_context_idle_sec: 60.0 # disconnect after this much silence even in keep mode;
-                                # connected silence is billed; reconnect resets IDs
+tts:
+  provider: auto              # auto | voicekit | nvidia_magpie
+                              # auto uses Voice Kit for ru/en/zh/ja/ko/de/es/fr/it;
+                              # Magpie handles extra languages and can be a TTS error fallback
+
+translation:
+  provider: nvidia            # nvidia | mymemory
+  mymemory_email: ""          # optional; MyMemory documents higher daily limits with a valid email
 
 app:
   mode: vrchat                 # vrchat | discord | custom; override with: VRCLT.exe run --app vrchat
@@ -160,7 +138,7 @@ audio:
   finalize_silence_sec: 2.0   # flush a segment after transcription silence
   mic_idle_disconnect_sec: 15.0
   voice_rms_threshold: 90.0   # raise if noise opens sessions, lower if speech is missed
-  voice_hangover_sec: 2.5     # keep the turn open this long through pauses
+  voice_hangover_sec: 0.8     # keep the turn open this long through pauses
   turn_end_silence_sec: 0.55  # after this much real silence the gated stream is
                               # padded with silence so the server VAD ends the turn
   inbound_turn_end_silence_sec: 0.35  # faster turn end for subtitle sessions

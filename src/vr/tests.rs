@@ -446,7 +446,7 @@ fn every_panel_label_draws_its_han_characters_with_one_font() {
         (Lang::En, "ko"),
     ] {
         let mut cfg = Config::default();
-        cfg.data["provider"] = "soniox".into();
+        cfg.data["provider"] = "voicekit".into();
         cfg.data["inbound"]["target_language"] = target.into();
         let painter = panel_ui::Renderer::pinned(Scripts::of(&cfg, lang));
         let view = View {
@@ -521,7 +521,7 @@ fn export_headset_previews() -> Result<()> {
         ),
     ] {
         let mut cfg = Config::default();
-        cfg.data["provider"] = "soniox".into();
+        cfg.data["provider"] = "voicekit".into();
         cfg.data["inbound"]["target_language"] = locale.into();
         // Each language is drawn the way its own settings would draw it.
         let scripts = crate::theme::Scripts::of(&cfg, lang);
