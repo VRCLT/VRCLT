@@ -17,6 +17,7 @@ const NVIDIA: &str = "https://integrate.api.nvidia.com/v1/chat/completions";
 const SAMPLE_RATE: u32 = 16_000;
 const OUTPUT_RATE: u32 = 24_000;
 const MAX_UTTERANCE_SECONDS: usize = 20;
+const END_SILENCE: Duration = Duration::from_millis(300);
 
 pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
     let key = cfg.key("voicekit");
@@ -75,16 +76,8 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
 
     let mut utterance = Vec::<u8>::with_capacity(SAMPLE_RATE as usize * 2 * 8);
     let mut last_audio = Instant::now();
-    let hangover = cfg.n(
-        if lane.inbound {
-            "/inbound/vad_hangover_sec"
-        } else {
-            "/audio/voice_hangover_sec"
-        },
-        if lane.inbound { 0.35 } else { 2.5 },
-    )
-    .clamp(0., 8.);
-    let end_silence = Duration::from_secs_f64(hangover + 0.3);
+    // Local capture already appends its configured VAD hangover to the queue.
+    // Wait only briefly after that audio tail has drained before submitting a phrase.
     lane.phase(Phase::Listening);
 
     while lane.alive() {
@@ -94,10 +87,9 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
             last_audio = Instant::now();
         }
 
-        let voice_age = lane.last_voice.lock().as_ref().map(|at| at.elapsed());
-        let silence_elapsed = voice_age.unwrap_or_else(|| last_audio.elapsed());
+        let silence_elapsed = last_audio.elapsed();
         let has_enough_audio = utterance.len() >= SAMPLE_RATE as usize * 2 / 4;
-        let silence_done = silence_elapsed >= end_silence;
+        let silence_done = silence_elapsed >= END_SILENCE;
         let hard_limit = utterance.len()
             >= SAMPLE_RATE as usize * 2 * MAX_UTTERANCE_SECONDS;
 
@@ -157,10 +149,17 @@ async fn process_utterance(
         .await
         .context("Voice Kit transcription request failed")?;
     let transcription = json_response(response, "Voice Kit transcription").await?;
-    let original = transcription["transcript"]
-        .as_str()
-        .or_else(|| transcription["text"].as_str())
-        .unwrap_or("")
+    let original = first_string(&transcription, &["transcript", "text"])
+        .or_else(|| {
+            transcription["segments"].as_array().map(|segments| {
+                segments
+                    .iter()
+                    .filter_map(|segment| segment["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+        })
+        .unwrap_or_default()
         .trim()
         .to_owned();
     if original.is_empty() {
@@ -169,8 +168,15 @@ async fn process_utterance(
 
     let source_language = first_string(
         &transcription,
-        &["language", "source_language", "detected_language"],
+        &["language", "language_code", "source_language", "detected_language"],
     )
+    .or_else(|| {
+        transcription["segments"]
+            .as_array()
+            .and_then(|segments| segments.iter().find_map(|segment| {
+                first_string(segment, &["language", "language_code"])
+            }))
+    })
     .or_else(|| {
         let configured = cfg.s(if lane.inbound {
             "/inbound/source_language"
@@ -273,7 +279,8 @@ async fn translate_nvidia(
             "temperature": 0.1,
             "top_p": 0.7,
             "max_tokens": 768,
-            "stream": false
+            "stream": false,
+            "chat_template_kwargs": {"enable_thinking": false}
         }))
         .send()
         .await
