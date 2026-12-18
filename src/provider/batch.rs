@@ -2,7 +2,7 @@ use crate::{
     config::Config,
     runtime::{Lane, Phase},
 };
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use reqwest::{Client, multipart};
 use serde_json::{Value, json};
 use std::{
@@ -359,12 +359,38 @@ async fn synthesize(
     text: &str,
     language: &str,
 ) -> Result<Vec<u8>> {
-    let provider = cfg.s("/tts/provider");
-    let use_magpie = provider == "nvidia_magpie"
-        || (provider != "voicekit" && !Config::voicekit_tts_supports(language));
-    if use_magpie {
-        return synthesize_magpie(client, cfg, text, language).await;
+    match cfg.s("/tts/provider") {
+        "voicekit" => synthesize_voicekit(client, cfg, voicekit_key, text, language).await,
+        "nvidia_magpie" => synthesize_magpie(client, cfg, text, language).await,
+        _ if Config::voicekit_tts_supports(language) => {
+            match synthesize_voicekit(client, cfg, voicekit_key, text, language).await {
+                Ok(audio) => Ok(audio),
+                Err(primary_error)
+                    if !cfg.key("nvidia").is_empty()
+                        && Config::nvidia_magpie_locale(language).is_some() =>
+                {
+                    synthesize_magpie(client, cfg, text, language)
+                        .await
+                        .map_err(|fallback_error| {
+                            anyhow!(
+                                "Voice Kit TTS failed ({primary_error}); NVIDIA Magpie fallback failed ({fallback_error})"
+                            )
+                        })
+                }
+                Err(error) => Err(error),
+            }
+        }
+        _ => synthesize_magpie(client, cfg, text, language).await,
     }
+}
+
+async fn synthesize_voicekit(
+    client: &Client,
+    cfg: &Config,
+    key: &str,
+    text: &str,
+    language: &str,
+) -> Result<Vec<u8>> {
     ensure!(
         Config::voicekit_tts_supports(language),
         "Voice Kit TTS does not support target language {language}"
@@ -373,7 +399,7 @@ async fn synthesize(
     let voice = if voice.is_empty() { "preset_anna" } else { voice };
     let response = client
         .post(format!("{VOICE_KIT}/v1/synthesize"))
-        .header("X-Api-Key", voicekit_key)
+        .header("X-Api-Key", key)
         .json(&json!({
             "text": text.chars().take(5000).collect::<String>(),
             "voice": voice,
@@ -387,7 +413,6 @@ async fn synthesize(
     let audio = response_bytes(response, "Voice Kit TTS").await?;
     wav_to_pcm24k(&audio)
 }
-
 async fn synthesize_magpie(
     client: &Client,
     cfg: &Config,
