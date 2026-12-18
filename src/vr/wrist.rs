@@ -762,7 +762,7 @@ mod tests {
     fn console_mode_target_picker_and_settings_dispatch() {
         let mut menu = Menu::default();
         let mut v = view();
-        v.cfg.data["provider"] = "openai".into();
+        v.cfg.data["provider"] = "voicekit".into();
         let layout = Layout::build(&menu, &v, Lang::Ko);
         let at = |x: f32, y: f32| {
             layout
