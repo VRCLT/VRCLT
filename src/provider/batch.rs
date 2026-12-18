@@ -494,7 +494,7 @@ async fn translate_gigachat(
         .post(GIGACHAT_API)
         .bearer_auth(access_token)
         .json(&json!({
-            "model": "GigaChat-3-Ultra",
+            "model": "GigaChat-2",
             "messages": [
                 {
                     "role": "system",
