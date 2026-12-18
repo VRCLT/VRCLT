@@ -85,7 +85,7 @@ impl Studio {
             .unwrap_or_default();
         let mut cfg = config.unwrap_or_default();
         if !path.exists() && cfg.key("voicekit").is_empty() {
-            cfg.data["provider"] = "soniox".into();
+            cfg.data["provider"] = "voicekit".into();
         }
         if let Some(mode) = profile {
             cfg.profile(&mode);
@@ -805,7 +805,7 @@ impl Studio {
     }
     fn engine_form(&mut self, ui: &mut Ui) {
         let l = self.lang;
-        let picked = engines(ui, self.draft.engine(false), self.draft.gemini_model(), l);
+        let picked = engines(ui, self.draft.engine(false), "", l);
         if picked.is_some() {
             self.draft.data["provider"] = "voicekit".into();
         }
@@ -1143,7 +1143,7 @@ impl Studio {
         });
         self.checklist(ui, ctx);
         ui.label(bold(l.step(1), 16.));
-        if let Some(p) = engines(ui, self.cfg.engine(false), self.cfg.gemini_model(), l) {
+        if let Some(p) = engines(ui, self.cfg.engine(false), "", l) {
             self.setup_page(1);
             self.draft.data["provider"] = p.into();
             self.error.clear();
