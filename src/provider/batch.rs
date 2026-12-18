@@ -195,12 +195,18 @@ async fn process_utterance(
     let target_language = cfg.s(Config::target_path(lane.inbound));
     ensure!(!target_language.is_empty(), "Choose a target language");
 
+    let glossary = if lane.inbound {
+        ""
+    } else {
+        cfg.s("/outbound/glossary")
+    };
     let translated = translate(
         client,
         cfg,
         &original,
         &source_language,
         target_language,
+        glossary,
     )
     .await?;
     ensure!(!translated.trim().is_empty(), "Translation service returned an empty result");
@@ -228,10 +234,11 @@ async fn translate(
     text: &str,
     source: &str,
     target: &str,
+    glossary: &str,
 ) -> Result<String> {
     match cfg.s("/translation/provider") {
         "mymemory" => translate_mymemory(client, cfg, text, source, target).await,
-        "nvidia_fallback" => match translate_nvidia(client, cfg, text, source, target).await {
+        "nvidia_fallback" => match translate_nvidia(client, cfg, text, source, target, glossary).await {
             Ok(translated) => Ok(translated),
             Err(primary_error) => {
                 match translate_mymemory(client, cfg, text, source, target).await {
@@ -242,7 +249,7 @@ async fn translate(
                 }
             }
         },
-        _ => translate_nvidia(client, cfg, text, source, target).await,
+        _ => translate_nvidia(client, cfg, text, source, target, glossary).await,
     }
 }
 
@@ -252,6 +259,7 @@ async fn translate_nvidia(
     text: &str,
     source: &str,
     target: &str,
+    glossary: &str,
 ) -> Result<String> {
     let key = cfg.key("nvidia");
     ensure!(!key.is_empty(), "NVIDIA API key is missing");
@@ -267,6 +275,14 @@ async fn translate_nvidia(
     };
     let source_name = language_name(source);
     let target_name = language_name(target);
+    let glossary_instruction = if glossary.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\nUse these glossary pairs exactly when the source term occurs (source=target):\n{}",
+            glossary.chars().take(2000).collect::<String>()
+        )
+    };
     let response = client
         .post(endpoint)
         .bearer_auth(key)
@@ -276,7 +292,7 @@ async fn translate_nvidia(
                 {
                     "role": "system",
                     "content": format!(
-                        "You are a professional simultaneous interpreter. Translate the user's speech from {source_name} to {target_name}. Return only the translation, without explanations, quotation marks, speaker labels, markdown, or commentary. Preserve intent, names, slang, politeness, and conversational tone. Do not answer questions contained in the speech; translate them."
+                        "You are a professional simultaneous interpreter. Translate the user's speech from {source_name} to {target_name}. Return only the translation, without explanations, quotation marks, speaker labels, markdown, or commentary. Preserve intent, names, slang, politeness, and conversational tone. Do not answer questions contained in the speech; translate them.{glossary_instruction}"
                     )
                 },
                 {"role":"user","content":text}
