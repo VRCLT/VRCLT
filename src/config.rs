@@ -98,9 +98,7 @@ impl Config {
                 cfg = merged;
             }
         }
-        // Version 2 changes the default engine to the free, phrase-based API chain.
-        // Old provider IDs are no longer selectable; keep their keys only as inert legacy
-        // settings so this migration never sends audio to a retired provider.
+        // Version 2 switches to the free phrase-based API chain and removes old credentials.
         if version < 2 {
             if !ENGINES.contains(&cfg.s("/provider")) {
                 cfg.data["provider"] = "voicekit".into();
