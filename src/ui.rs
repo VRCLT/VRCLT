@@ -1673,8 +1673,8 @@ impl eframe::App for Studio {
                 Action::Language(s) => {
                     self.change_lane(0, "/outbound/target_language", s.into(), ctx)
                 }
-                Action::SubtitleLanguage(s) => {
-                    self.change_lane(1, "/inbound/target_language", s.into(), ctx)
+                Action::SubtitleLanguage(_) => {
+                    // Incoming player speech is always translated to Russian.
                 }
             }
         }
