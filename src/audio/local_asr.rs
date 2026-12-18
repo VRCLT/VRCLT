@@ -75,7 +75,7 @@ impl LocalAsr {
         let model_name = model_name(language)?;
         let model_path = root.join(model_name);
         if !model_path.join("am").exists() {
-            let url = match base_language(language) {
+            let url = match base_language(language).as_str() {
                 "ru" => RUSSIAN_MODEL_URL,
                 "en" => ENGLISH_MODEL_URL,
                 _ => bail!("Локальный Vosk сейчас поддерживает только русский и английский"),
@@ -205,12 +205,17 @@ fn data_root() -> Result<PathBuf> {
     Ok(base.join("vrclt").join("models").join("vosk"))
 }
 
-fn base_language(language: &str) -> &str {
-    language.trim().to_ascii_lowercase().split(['-', '_']).next().unwrap_or("")
+fn base_language(language: &str) -> String {
+    language
+        .trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
 }
 
 fn model_name(language: &str) -> Result<&'static str> {
-    match base_language(language) {
+    match base_language(language).as_str() {
         "ru" => Ok("vosk-model-small-ru-0.22"),
         "en" => Ok("vosk-model-small-en-us-0.15"),
         _ => bail!("Vosk поддерживает локально только русский и английский"),
