@@ -246,8 +246,8 @@ mod tests {
             (true, "[vrclt] 번역 ON"),
         ] {
             cfg.data["dashboard"]["translation_on"] = on.into();
-            chat.sync(&cfg, Lang::Ko);
-            chat.sync(&cfg, Lang::Ko);
+            chat.sync(&cfg, Lang::Ru);
+            chat.sync(&cfg, Lang::Ru);
             let mut bytes = [0; 1024];
             let (n, _) = tokio::time::timeout(Duration::from_secs(3), probe.recv_from(&mut bytes))
                 .await
@@ -269,7 +269,7 @@ mod tests {
         }
         cfg.data["control"]["feedback_chatbox"] = false.into();
         cfg.data["dashboard"]["translation_on"] = false.into();
-        chat.sync(&cfg, Lang::Ko);
+        chat.sync(&cfg, Lang::Ru);
         let mut bytes = [0; 1024];
         assert!(
             tokio::time::timeout(Duration::from_millis(1600), probe.recv_from(&mut bytes))
