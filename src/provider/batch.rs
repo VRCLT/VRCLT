@@ -134,9 +134,7 @@ async fn process_utterance(
     let part = multipart::Part::bytes(wav)
         .file_name("utterance.wav")
         .mime_str("audio/wav")?;
-    let mut form = multipart::Form::new()
-        .part("audio", part)
-        .text("diarization", "false");
+    let mut form = multipart::Form::new().part("audio", part);
     let requested_language = cfg.s(if lane.inbound {
         "/inbound/source_language"
     } else {
@@ -144,6 +142,20 @@ async fn process_utterance(
     });
     if !requested_language.is_empty() {
         form = form.text("language", language_code(requested_language));
+    }
+    if !lane.inbound {
+        let keyterms = cfg
+            .s("/outbound/glossary")
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .map(|(source, _)| source.trim())
+            .filter(|source| !source.is_empty())
+            .take(64)
+            .collect::<Vec<_>>()
+            .join(",");
+        if !keyterms.is_empty() {
+            form = form.text("keyterms", keyterms);
+        }
     }
 
     let response = client
@@ -223,7 +235,9 @@ async fn process_utterance(
             target_language,
         )
         .await?;
-        lane.play(&audio);
+        if !audio.is_empty() {
+            lane.play(&audio);
+        }
     }
     Ok(())
 }
@@ -396,7 +410,11 @@ async fn synthesize(
                 Err(error) => Err(error),
             }
         }
-        _ => synthesize_magpie(client, cfg, text, language).await,
+        _ if Config::nvidia_magpie_locale(language).is_some() => {
+            synthesize_magpie(client, cfg, text, language).await
+        }
+        // In auto mode an unsupported target still gets a text translation.
+        _ => Ok(Vec::new()),
     }
 }
 
