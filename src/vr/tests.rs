@@ -47,7 +47,7 @@ fn headset_caption_blends_edges_and_keeps_the_transparent_background() {
             text: "지금 말씀하세요。你好".into(),
             ..Default::default()
         },
-        Lang::Ko,
+        Lang::Ru,
         false,
         true,
         false,
@@ -146,7 +146,7 @@ fn hands() -> Hands {
 
 #[test]
 fn wrist_gaze_controls_beam_and_trigger_requires_release_on_same_button() {
-    let rows = wrist::Layout::build(&Menu::default(), &view(), Lang::Ko);
+    let rows = wrist::Layout::build(&Menu::default(), &view(), Lang::Ru);
     let mut hands = hands();
     let mut f = frame();
     f.pointer = Pose::IDENTITY.at([-0.035, 0.006, 0.]);
@@ -295,7 +295,7 @@ fn dashboard_controls_hit_the_drawn_target_and_dispatch_on_release() {
             1. - y / dashboard::HEIGHT as f32,
         )
     };
-    let live = dashboard::layout(&menu, &v, Lang::Ko);
+    let live = dashboard::layout(&menu, &v, Lang::Ru);
     let (x, right, y) = (550., 880., dashboard::HEIGHT as f32 - 154.);
     pointer.down(&live, x, y);
     assert!(pointer.focus(&live).1.is_some());
@@ -323,17 +323,17 @@ fn dashboard_controls_hit_the_drawn_target_and_dispatch_on_release() {
         menu.dashboard = screen;
         let (x, y) = pos(750., 446.);
         v.cfg.data[direction]["speech_filter"] = false.into();
-        let off = dashboard::layout(&menu, &v, Lang::Ko);
+        let off = dashboard::layout(&menu, &v, Lang::Ru);
         assert!(off.hit(x, y).is_none());
         v.cfg.data[direction]["speech_filter"] = true.into();
-        let on = dashboard::layout(&menu, &v, Lang::Ko);
+        let on = dashboard::layout(&menu, &v, Lang::Ru);
         assert_eq!(on.hit(x, y), Some(&Command::Nemotron(inbound)));
         assert_eq!(
             on.hit(pos(430., 446.).0, y),
             Some(&Command::SpeechFilter(inbound))
         );
     }
-    let panel = dashboard::layout(&menu, &v, Lang::Ko);
+    let panel = dashboard::layout(&menu, &v, Lang::Ru);
     for (x, y, cmd) in [
         (300., 298., Command::Original),
         (301., 211., Command::Font(-1)),
@@ -365,7 +365,7 @@ fn dashboard_controls_hit_the_drawn_target_and_dispatch_on_release() {
 #[test]
 fn dashboard_pointer_uses_native_pixels_without_a_vertical_offset() {
     let v = view();
-    let layout = dashboard::layout(&Menu::default(), &v, Lang::Ko);
+    let layout = dashboard::layout(&Menu::default(), &v, Lang::Ru);
     let mut pointer = dashboard::Pointer::default();
     let x = 384.;
     for (top_y, expected) in [(182., Some(Command::Lane(0))), (190., None)] {
@@ -385,7 +385,7 @@ fn dashboard_targets_fit_each_page_and_language() {
     let mut menu = Menu::default();
     menu.names = (1..=8).map(|n| format!("Microphone {n}")).collect();
     let v = view();
-    for lang in [Lang::Ko, Lang::En, Lang::Ja, Lang::Zh] {
+    for lang in [Lang::Ru, Lang::En] {
         for screen in [
             Screen::Live,
             Screen::Captions,
@@ -440,9 +440,9 @@ fn every_panel_label_draws_its_han_characters_with_one_font() {
     use crate::theme::Scripts;
     let menu = Menu::default();
     for (lang, target) in [
-        (Lang::Zh, "zh-Hans"),
-        (Lang::Ja, "ja"),
-        (Lang::Ko, "zh-Hans"),
+        (Lang::Ru, "zh-Hans"),
+        (Lang::Ru, "ja"),
+        (Lang::Ru, "zh-Hans"),
         (Lang::En, "ko"),
     ] {
         let mut cfg = Config::default();
@@ -503,12 +503,12 @@ fn export_headset_previews() -> Result<()> {
         ),
         (
             "ko",
-            Lang::Ko,
+            Lang::Ru,
             ["처음 봬요! 어디서 왔어요?", "좋아요, 가요!"],
         ),
         (
             "ja",
-            Lang::Ja,
+            Lang::Ru,
             [
                 "はじめまして！どこから来たんですか？",
                 "いいですね、行きましょう！",
@@ -516,7 +516,7 @@ fn export_headset_previews() -> Result<()> {
         ),
         (
             "zh",
-            Lang::Zh,
+            Lang::Ru,
             ["初次见面！你是从哪里来的？", "好啊，走吧！"],
         ),
     ] {
@@ -619,7 +619,7 @@ fn export_world_script_captions() -> Result<()> {
             text: (*text).into(),
             speaker: (i % 2 + 1).to_string(),
         };
-        Row::new(&caption, Lang::Ko, true, false, false)
+        Row::new(&caption, Lang::Ru, true, false, false)
     })
     .collect();
     let height = 560 * CAPTION_DENSITY;
