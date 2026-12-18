@@ -112,14 +112,22 @@ impl Config {
             if cfg.s("/ui/lang") != "en" {
                 cfg.data["ui"]["lang"] = "ru".into();
             }
-            cfg.data["outbound"]["source_language"] =
-                if cfg.s("/outbound/source_language").is_empty() { "ru" } else { cfg.s("/outbound/source_language") }.into();
-            cfg.data["inbound"]["source_language"] =
-                if cfg.s("/inbound/source_language").is_empty() { "en" } else { cfg.s("/inbound/source_language") }.into();
-            cfg.data["outbound"]["target_language"] =
-                if cfg.s("/outbound/target_language").is_empty() { "en" } else { cfg.s("/outbound/target_language") }.into();
-            cfg.data["inbound"]["target_language"] =
-                if cfg.s("/inbound/target_language").is_empty() { "ru" } else { cfg.s("/inbound/target_language") }.into();
+            let outbound_source = if cfg.s("/outbound/source_language").is_empty() {
+                "ru".to_owned()
+            } else { cfg.s("/outbound/source_language").to_owned() };
+            let inbound_source = if cfg.s("/inbound/source_language").is_empty() {
+                "en".to_owned()
+            } else { cfg.s("/inbound/source_language").to_owned() };
+            let outbound_target = if cfg.s("/outbound/target_language").is_empty() {
+                "en".to_owned()
+            } else { cfg.s("/outbound/target_language").to_owned() };
+            let inbound_target = if cfg.s("/inbound/target_language").is_empty() {
+                "ru".to_owned()
+            } else { cfg.s("/inbound/target_language").to_owned() };
+            cfg.data["outbound"]["source_language"] = outbound_source.into();
+            cfg.data["inbound"]["source_language"] = inbound_source.into();
+            cfg.data["outbound"]["target_language"] = outbound_target.into();
+            cfg.data["inbound"]["target_language"] = inbound_target.into();
 
             if let Some(root) = cfg.data.as_object_mut() {
                 for key in ["nvidia", "api_key"] {
