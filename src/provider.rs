@@ -30,8 +30,15 @@ pub fn key_rejected(detail: &str) -> bool {
 }
 
 pub async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
-    if cfg.key("voicekit").is_empty() {
-        *lane.issue.lock() = "Voice Kit API key is missing".into();
+    let needs_voicekit = cfg.s("/stt/provider") != "vosk"
+        || (speak && cfg.s("/tts/provider") == "voicekit");
+    if needs_voicekit && cfg.key("voicekit").is_empty() {
+        *lane.issue.lock() = "Не заполнен ключ Voice Kit".into();
+        lane.phase(Phase::Stopped);
+        return;
+    }
+    if cfg.s("/translation/provider") == "gigachat" && cfg.key("gigachat").is_empty() {
+        *lane.issue.lock() = "Не заполнен ключ GigaChat".into();
         lane.phase(Phase::Stopped);
         return;
     }
