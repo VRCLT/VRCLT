@@ -144,6 +144,16 @@ impl Config {
                 translation.remove("mymemory_email");
             }
         }
+        // Enforce the fixed language direction even for already migrated v4 configs.
+        cfg.data["outbound"]["source_language"] = "ru".into();
+        cfg.data["inbound"]["target_language"] = "ru".into();
+        if cfg.s("/stt/provider") == "vosk" || cfg.s("/translation/provider") == "argos" {
+            if cfg.s("/inbound/source_language") == "auto" || cfg.s("/inbound/source_language").is_empty() {
+                cfg.data["inbound"]["source_language"] = "en".into();
+            }
+        } else {
+            cfg.data["inbound"]["source_language"] = "auto".into();
+        }
         cfg.data["config_version"] = 4.into();
         if let Some(lines) = cfg.data["outbound"]["glossary"].as_array() {
             let terms = lines
