@@ -157,7 +157,6 @@ pub enum Action {
     VoiceVolume(i32),
     VoiceMonitor(String),
     SpeechFilter(bool),
-    Nemotron(bool),
     TextOnly(bool),
     StartSession,
     Interface(&'static str),
