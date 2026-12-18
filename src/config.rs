@@ -33,13 +33,6 @@ impl Config {
     pub fn voice_volume(&self) -> i32 {
         (self.n("/outbound/tts_gain", 1.).clamp(0., 2.) * 100.).round() as i32
     }
-    pub fn nemotron_path(inbound: bool) -> &'static str {
-        if inbound {
-            "/inbound/nemotron_reuse"
-        } else {
-            "/outbound/nemotron_reuse"
-        }
-    }
     pub fn speech_filter_path(inbound: bool) -> &'static str {
         if inbound {
             "/inbound/speech_filter"
@@ -61,9 +54,12 @@ impl Config {
             "/dashboard/translation_on"
         }
     }
-    /// The interface language: the saved one, or else the system's.
-    pub fn lang(&self, locale: &str) -> Lang {
-        Lang::new(or(self.s("/ui/lang"), locale))
+    /// Russian is the default interface language; English is the only alternative.
+    pub fn lang(&self, _locale: &str) -> Lang {
+        Lang::new(or(self.s("/ui/lang"), "ru"))
+    }
+    pub fn source_path(inbound: bool) -> &'static str {
+        if inbound { "/inbound/source_language" } else { "/outbound/source_language" }
     }
     pub fn load(path: &Path) -> Result<Self> {
         let mut cfg = Self::default();
@@ -98,29 +94,49 @@ impl Config {
                 cfg = merged;
             }
         }
-        // Version 2 switches to the free phrase-based API chain and removes old credentials.
-        if version < 2 {
-            if !ENGINES.contains(&cfg.s("/provider")) {
-                cfg.data["provider"] = "voicekit".into();
+        // Version 3 removes every NVIDIA integration and introduces separate STT,
+        // translation and TTS selectors. Older Voice Kit/MyMemory preferences survive.
+        if version < 3 {
+            if cfg.s("/translation/provider").starts_with("nvidia") {
+                cfg.data["translation"]["provider"] = "gigachat".into();
             }
-            if let Some(inbound) = cfg.data["inbound"].as_object_mut() {
-                inbound.remove("provider");
+            if !["gigachat", "gigachat_fallback", "mymemory", "argos"]
+                .contains(&cfg.s("/translation/provider"))
+            {
+                cfg.data["translation"]["provider"] = "gigachat".into();
             }
-        }
-        if version < 2 {
-            // Previous streaming defaults retained up to 2.5 seconds after speech.
-            // Phrase-based uploads need a shorter tail; preserve explicit user tuning.
-            if (cfg.n("/audio/voice_hangover_sec", 2.5) - 2.5).abs() < f64::EPSILON {
-                cfg.data["audio"]["voice_hangover_sec"] = 0.8.into();
+            if !["voicekit", "vosk"].contains(&cfg.s("/stt/provider")) {
+                cfg.data["stt"]["provider"] = "voicekit".into();
             }
-            // Remove legacy credentials and provider-specific model settings after migration.
+            cfg.data["tts"]["provider"] = "rhvoice".into();
+            if cfg.s("/ui/lang") != "en" {
+                cfg.data["ui"]["lang"] = "ru".into();
+            }
+            cfg.data["outbound"]["source_language"] =
+                if cfg.s("/outbound/source_language").is_empty() { "ru" } else { cfg.s("/outbound/source_language") }.into();
+            cfg.data["inbound"]["source_language"] =
+                if cfg.s("/inbound/source_language").is_empty() { "en" } else { cfg.s("/inbound/source_language") }.into();
+            cfg.data["outbound"]["target_language"] =
+                if cfg.s("/outbound/target_language").is_empty() { "en" } else { cfg.s("/outbound/target_language") }.into();
+            cfg.data["inbound"]["target_language"] =
+                if cfg.s("/inbound/target_language").is_empty() { "ru" } else { cfg.s("/inbound/target_language") }.into();
+
             if let Some(root) = cfg.data.as_object_mut() {
-                for key in ["api_key", "model", "qwen", "openai", "soniox"] {
+                for key in ["nvidia", "api_key"] {
                     root.remove(key);
                 }
+                root.remove("model");
+            }
+            for section in ["outbound", "inbound"] {
+                if let Some(settings) = cfg.data[section].as_object_mut() {
+                    settings.remove("nemotron_reuse");
+                }
+            }
+            if let Some(translation) = cfg.data["translation"].as_object_mut() {
+                translation.remove("mymemory_email");
             }
         }
-        cfg.data["config_version"] = 2.into();
+        cfg.data["config_version"] = 3.into();
         if let Some(lines) = cfg.data["outbound"]["glossary"].as_array() {
             let terms = lines
                 .iter()
@@ -208,10 +224,7 @@ impl Config {
             self.b("/outbound/enabled") && self.b("/dashboard/translation_on")
         }
     }
-    pub fn engine(&self, _inbound: bool) -> &str {
-        // Only the modular Voice Kit pipeline is currently exposed in the UI.
-        "voicekit"
-    }
+    pub fn engine(&self, _inbound: bool) -> &str { "voicekit" }
     /// The free phrase-based pipeline does not assign persistent speaker identities.
     pub fn speaker_ids(&self, _engine: &str) -> bool {
         false
@@ -227,34 +240,6 @@ impl Config {
             "ru" | "en" | "zh" | "ja" | "ko" | "de" | "es" | "fr" | "it"
         )
     }
-    pub fn nvidia_magpie_locale(language: &str) -> Option<&'static str> {
-        match language.trim().to_ascii_lowercase().as_str() {
-            "en" | "en-us" => Some("en-US"),
-            "es" | "es-us" => Some("es-US"),
-            "fr" | "fr-fr" => Some("fr-FR"),
-            "de" | "de-de" => Some("de-DE"),
-            "zh" | "zh-hans" | "zh-cn" => Some("zh-CN"),
-            "vi" | "vi-vn" => Some("vi-VN"),
-            "it" | "it-it" => Some("it-IT"),
-            "hi" | "hi-in" => Some("hi-IN"),
-            "ja" | "ja-jp" => Some("ja-JP"),
-            "ko" | "ko-kr" => Some("ko-KR"),
-            "ar" | "ar-ar" => Some("ar-AR"),
-            "pt" | "pt-br" => Some("pt-BR"),
-            _ => None,
-        }
-    }
-    pub fn needs_nvidia_tts(&self, inbound: bool) -> bool {
-        match self.s("/tts/provider") {
-            "voicekit" => false,
-            "nvidia_magpie" => true,
-            _ => {
-                let target = self.s(Self::target_path(inbound));
-                !Self::voicekit_tts_supports(target)
-                    && Self::nvidia_magpie_locale(target).is_some()
-            }
-        }
-    }
     pub fn key_path(p: &str) -> String {
         format!("/{p}/api_key")
     }
@@ -265,7 +250,7 @@ impl Config {
         }
         let variable = match p {
             "voicekit" => "VOICEKIT_API_KEY",
-            "nvidia" => "NVIDIA_API_KEY",
+            "gigachat" => "GIGACHAT_API_KEY",
             _ => return String::new(),
         };
         env::var(variable).unwrap_or_default().trim().into()
@@ -296,28 +281,22 @@ mod tests {
         cfg.save(&path).unwrap();
         let saved = Config::load(&path).unwrap();
         assert_eq!(saved.data["future"]["values"][1], 2);
-        assert_eq!(saved.data["config_version"].as_u64(), Some(2));
+        assert_eq!(saved.data["config_version"].as_u64(), Some(3));
     }
 
     #[test]
-    fn routes_tts_by_supported_language() {
-        assert!(Config::voicekit_tts_supports("ru"));
-        assert!(Config::voicekit_tts_supports("ja-JP"));
-        assert!(!Config::voicekit_tts_supports("vi"));
-        assert_eq!(Config::nvidia_magpie_locale("vi"), Some("vi-VN"));
-        assert_eq!(Config::nvidia_magpie_locale("pt-BR"), Some("pt-BR"));
-        assert_eq!(Config::nvidia_magpie_locale("ru"), None);
-
+    fn keeps_cloud_and_offline_provider_choices() {
         let mut cfg = Config::default();
-        cfg.data["tts"]["provider"] = "auto".into();
-        cfg.data["outbound"]["target_language"] = "ru".into();
-        assert!(!cfg.needs_nvidia_tts(false));
-        cfg.data["outbound"]["target_language"] = "vi".into();
-        assert!(cfg.needs_nvidia_tts(false));
-        cfg.data["tts"]["provider"] = "voicekit".into();
-        assert!(!cfg.needs_nvidia_tts(false));
-        cfg.data["tts"]["provider"] = "nvidia_magpie".into();
-        assert!(cfg.needs_nvidia_tts(false));
+        assert_eq!(cfg.lang("en-US"), Lang::Ru);
+        assert!(Config::voicekit_tts_supports("ru"));
+        assert!(!Config::voicekit_tts_supports("vi"));
+        assert_eq!(cfg.engine(false), "voicekit");
+        cfg.data["stt"]["provider"] = "vosk".into();
+        cfg.data["translation"]["provider"] = "argos".into();
+        cfg.data["tts"]["provider"] = "rhvoice".into();
+        assert_eq!(cfg.s("/stt/provider"), "vosk");
+        assert_eq!(cfg.s("/translation/provider"), "argos");
+        assert_eq!(cfg.s("/tts/provider"), "rhvoice");
     }
 
     #[test]
