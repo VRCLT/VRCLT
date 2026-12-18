@@ -147,9 +147,9 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
             if let Err(error) = tx.try_send(phrase) {
                 let message = match error {
                     mpsc::error::TrySendError::Full(_) => {
-                        "Free pipeline is falling behind; utterance skipped to keep audio capture live"
+                        "Очередь обработки переполнена: фраза пропущена, чтобы не задерживать захват звука"
                     }
-                    mpsc::error::TrySendError::Closed(_) => "Free pipeline worker stopped",
+                    mpsc::error::TrySendError::Closed(_) => "Обработчик фраз остановлен",
                 };
                 *lane.issue.lock() = message.into();
             }
@@ -231,7 +231,7 @@ async fn process_utterance(
     }
 
     let target_language = cfg.s(Config::target_path(lane.inbound));
-    ensure!(!target_language.is_empty(), "Choose a target language");
+    ensure!(!target_language.is_empty(), "Выберите язык перевода");
 
     let translated = translate(
         client,
@@ -240,7 +240,7 @@ async fn process_utterance(
         &source_language,
         target_language,
     ).await?;
-    ensure!(!translated.trim().is_empty(), "Translation service returned an empty result");
+    ensure!(!translated.trim().is_empty(), "Сервис перевода вернул пустой результат");
 
     lane.language_fragment(true, &original, "", &source_language);
     lane.language_fragment(false, translated.trim(), "", &source_language);
@@ -417,7 +417,7 @@ async fn translate_mymemory(
     let to = language_code(target);
     ensure!(
         !from.is_empty() && !to.is_empty(),
-        "MyMemory needs source and target language codes"
+        "Для MyMemory нужны исходный язык и язык перевода"
     );
     if from == to {
         return Ok(text.to_owned());
@@ -675,7 +675,7 @@ fn pcm16_wav(pcm: &[u8], sample_rate: u32) -> Vec<u8> {
 fn wav_to_pcm24k(wav: &[u8]) -> Result<Vec<u8>> {
     ensure!(
         wav.len() >= 44 && &wav[..4] == b"RIFF" && &wav[8..12] == b"WAVE",
-        "Voice Kit returned an unsupported WAV file"
+        "Voice Kit вернул неподдерживаемый WAV"
     );
     let mut pos = 12;
     let (mut encoding, mut channels, mut sample_rate, mut bits) = (0_u16, 0_u16, 0_u32, 0_u16);
@@ -698,12 +698,12 @@ fn wav_to_pcm24k(wav: &[u8]) -> Result<Vec<u8>> {
         }
         pos = end + (size & 1);
     }
-    ensure!(channels > 0 && sample_rate > 0, "WAV format chunk is missing");
+    ensure!(channels > 0 && sample_rate > 0, "В WAV отсутствует блок формата");
     ensure!(
         encoding == 1 && bits == 16,
-        "Only 16-bit PCM WAV TTS output is supported"
+        "Поддерживается только 16-битный PCM WAV"
     );
-    let source = data.context("WAV audio data chunk is missing")?;
+    let source = data.context("В WAV отсутствуют аудиоданные")?;
     let samples: Vec<i16> = source
         .chunks_exact(2)
         .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
@@ -729,7 +729,7 @@ fn wav_to_pcm24k(wav: &[u8]) -> Result<Vec<u8>> {
 
     let output_len = ((mono.len() as u64 * u64::from(OUTPUT_RATE))
         / u64::from(sample_rate)) as usize;
-    ensure!(output_len > 0, "Voice Kit returned no audio samples");
+    ensure!(output_len > 0, "Voice Kit не вернул аудиоданные");
     let mut out = Vec::with_capacity(output_len * 2);
     for index in 0..output_len {
         let position = index as f64 * f64::from(sample_rate) / f64::from(OUTPUT_RATE);
