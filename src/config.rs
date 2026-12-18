@@ -218,6 +218,45 @@ impl Config {
     pub fn speaker_ids(&self, _engine: &str) -> bool {
         false
     }
+    pub fn voicekit_tts_supports(language: &str) -> bool {
+        matches!(
+            language
+                .trim()
+                .to_ascii_lowercase()
+                .split(['-', '_'])
+                .next()
+                .unwrap_or(""),
+            "ru" | "en" | "zh" | "ja" | "ko" | "de" | "es" | "fr" | "it"
+        )
+    }
+    pub fn nvidia_magpie_locale(language: &str) -> Option<&'static str> {
+        match language.trim().to_ascii_lowercase().as_str() {
+            "en" | "en-us" => Some("en-US"),
+            "es" | "es-us" => Some("es-US"),
+            "fr" | "fr-fr" => Some("fr-FR"),
+            "de" | "de-de" => Some("de-DE"),
+            "zh" | "zh-hans" | "zh-cn" => Some("zh-CN"),
+            "vi" | "vi-vn" => Some("vi-VN"),
+            "it" | "it-it" => Some("it-IT"),
+            "hi" | "hi-in" => Some("hi-IN"),
+            "ja" | "ja-jp" => Some("ja-JP"),
+            "ko" | "ko-kr" => Some("ko-KR"),
+            "ar" | "ar-ar" => Some("ar-AR"),
+            "pt" | "pt-br" => Some("pt-BR"),
+            _ => None,
+        }
+    }
+    pub fn needs_nvidia_tts(&self, inbound: bool) -> bool {
+        match self.s("/tts/provider") {
+            "voicekit" => false,
+            "nvidia_magpie" => true,
+            _ => {
+                let target = self.s(Self::target_path(inbound));
+                !Self::voicekit_tts_supports(target)
+                    && Self::nvidia_magpie_locale(target).is_some()
+            }
+        }
+    }
     pub fn key_path(p: &str) -> String {
         format!("/{p}/api_key")
     }
