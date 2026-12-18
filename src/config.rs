@@ -93,7 +93,7 @@ impl Config {
                 cfg = merged;
             }
         }
-        // Version 3 removes every NVIDIA integration and introduces separate STT,
+        // Version 4 removes obsolete engines and introduces separate STT,
         // translation and TTS selectors. Older Voice Kit/MyMemory preferences survive.
         if version < 4 {
             if cfg.s("/translation/provider").starts_with("nvidia") {
@@ -246,6 +246,17 @@ impl Config {
     /// The free phrase-based pipeline does not assign persistent speaker identities.
     pub fn speaker_ids(&self, _engine: &str) -> bool {
         false
+    }
+    pub fn rhvoice_tts_supports(language: &str) -> bool {
+        matches!(
+            language
+                .trim()
+                .to_ascii_lowercase()
+                .split(['-', '_'])
+                .next()
+                .unwrap_or(""),
+            "ru" | "en" | "pt" | "uk" | "pl" | "ka" | "tt" | "ky"
+        )
     }
     pub fn voicekit_tts_supports(language: &str) -> bool {
         matches!(
