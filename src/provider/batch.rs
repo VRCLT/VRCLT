@@ -206,7 +206,18 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
             }
         }
     } else {
-        None
+        // Prepare the RU/EN Vosk model opportunistically for cloud-STT failover.
+        // Failure to initialize this optional backup must not stop Voice Kit.
+        let language = if lane.inbound { "en" } else { "ru" }.to_owned();
+        match crate::audio::local_asr::LocalAsr::install(&language).await {
+            Ok(_) => match tokio::task::spawn_blocking(move || {
+                crate::audio::local_asr::LocalAsr::open(&language)
+            }).await {
+                Ok(Ok(asr)) => Some(Arc::new(asr)),
+                _ => None,
+            },
+            Err(_) => None,
+        }
     };
 
     let local_argos = if cfg.s("/translation/provider") == "argos" {
@@ -433,14 +444,24 @@ async fn process_utterance(
     lane.language_fragment(false, translated.trim(), "", &source_language);
 
     if speak {
-        let audio = synthesize(
+        let audio = match synthesize(
             client,
             cfg,
             voicekit_key,
             translated.trim(),
             target_language,
         )
-        .await?;
+        .await {
+            Ok(audio) => audio,
+            Err(primary) if cfg.s("/tts/provider") == "voicekit" => {
+                synthesize_rhvoice(translated.trim(), target_language)
+                    .await
+                    .map_err(|fallback| anyhow!(
+                        "Voice Kit TTS failed ({primary}); RHVoice fallback failed ({fallback})"
+                    ))?
+            }
+            Err(error) => return Err(error),
+        };
         if !audio.is_empty() {
             lane.play(&audio);
         }
@@ -458,18 +479,44 @@ async fn translate(
 ) -> Result<String> {
     let provider = cfg.s("/translation/provider");
     match provider {
-        "mymemory" => translate_mymemory(client, text, source, target).await,
+        "mymemory" => match translate_mymemory(client, text, source, target).await {
+            Ok(result) => Ok(result),
+            Err(primary) => translate_local_argos_fallback(local_argos, text, source, target)
+                .await
+                .map_err(|fallback| anyhow!("MyMemory failed ({primary}); Argos fallback failed ({fallback})")),
+        },
         "argos" => translate_argos(local_argos, text, source, target).await,
         "gigachat_fallback" => match translate_gigachat(client, cfg, text, source, target).await {
             Ok(result) => Ok(result),
-            Err(primary) => translate_mymemory(client, text, source, target)
-                .await
-                .map_err(|fallback| anyhow!(
-                    "GigaChat недоступен ({primary}); MyMemory также не ответил ({fallback})"
-                )),
+            Err(primary) => match translate_mymemory(client, text, source, target).await {
+                Ok(result) => Ok(result),
+                Err(secondary) => translate_local_argos_fallback(local_argos, text, source, target)
+                    .await
+                    .map_err(|fallback| anyhow!(
+                        "GigaChat failed ({primary}); MyMemory failed ({secondary}); Argos fallback failed ({fallback})"
+                    )),
+            },
         },
-        _ => translate_gigachat(client, cfg, text, source, target).await,
+        _ => match translate_gigachat(client, cfg, text, source, target).await {
+            Ok(result) => Ok(result),
+            Err(primary) => translate_local_argos_fallback(local_argos, text, source, target)
+                .await
+                .map_err(|fallback| anyhow!("GigaChat failed ({primary}); Argos fallback failed ({fallback})")),
+        },
     }
+}
+
+async fn translate_local_argos_fallback(
+    worker: Option<Arc<Mutex<ArgosWorker>>>,
+    text: &str,
+    source: &str,
+    target: &str,
+) -> Result<String> {
+    let worker = match worker {
+        Some(worker) => worker,
+        None => tokio::task::spawn_blocking(shared_argos_worker).await??,
+    };
+    translate_argos(Some(worker), text, source, target).await
 }
 
 async fn translate_gigachat(
