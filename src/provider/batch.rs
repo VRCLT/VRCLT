@@ -465,11 +465,13 @@ async fn synthesize(
     language: &str,
 ) -> Result<Vec<u8>> {
     match cfg.s("/tts/provider") {
-        "rhvoice" if rhvoice_supports(language) => synthesize_rhvoice(text, language).await,
-        "rhvoice" if Config::voicekit_tts_supports(language) && !voicekit_key.is_empty() => {
-            synthesize_voicekit(client, cfg, voicekit_key, text, language).await
+        "rhvoice" => {
+            ensure!(
+                Config::rhvoice_tts_supports(language),
+                "RHVoice не поддерживает язык {language}; выбери Voice Kit или отключи озвучку"
+            );
+            synthesize_rhvoice(text, language).await
         }
-        "rhvoice" => Ok(Vec::new()),
         _ => synthesize_voicekit(client, cfg, voicekit_key, text, language).await,
     }
 }
@@ -531,11 +533,13 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $culture = $env:VRCLT_TTS_CULTURE
-$v = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name.StartsWith($culture, [System.StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
-if ($null -eq $v) { throw "Не найден голос SAPI для языка $culture. Установи RHVoice и нужный голос." }
+$v = $s.GetInstalledVoices() | Where-Object {
+    $_.VoiceInfo.Culture.Name.StartsWith($culture, [System.StringComparison]::OrdinalIgnoreCase) -and
+    ($_.VoiceInfo.Name -match 'RHVoice' -or $_.VoiceInfo.Description -match 'RHVoice')
+} | Select-Object -First 1
+if ($null -eq $v) { throw "Не найден голос RHVoice для языка $culture. Установи голос RHVoice." }
 $s.SelectVoice($v.VoiceInfo.Name)
-$format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo -ArgumentList 24000, ([System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen), ([System.Speech.AudioFormat.AudioChannel]::Mono)
-$s.SetOutputToWaveFile($env:VRCLT_TTS_WAV, $format)
+$s.SetOutputToWaveFile($env:VRCLT_TTS_WAV)
 $phrase = [System.IO.File]::ReadAllText($env:VRCLT_TTS_TEXT, [System.Text.Encoding]::UTF8)
 $s.Speak($phrase)
 $s.Dispose()
