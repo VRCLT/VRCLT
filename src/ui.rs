@@ -849,8 +849,16 @@ impl Studio {
                         })
                         .show_ui(ui, |ui| {
                             ui.selectable_value(&mut selected, "nvidia".into(), "NVIDIA NIM");
-                            ui.selectable_value(&mut selected, "nvidia_fallback".into(), "NVIDIA NIM + MyMemory fallback");
-                            ui.selectable_value(&mut selected, "mymemory".into(), "MyMemory (no API key)");
+                            ui.selectable_value(
+                                &mut selected,
+                                "nvidia_fallback".into(),
+                                "NVIDIA NIM + MyMemory fallback",
+                            );
+                            ui.selectable_value(
+                                &mut selected,
+                                "mymemory".into(),
+                                "MyMemory (no API key)",
+                            );
                         });
                 });
                 self.draft.data["translation"]["provider"] = selected.clone().into();
@@ -877,7 +885,12 @@ impl Studio {
                     self.edit(
                         ui,
                         "/nvidia/base_url",
-                        l.t("Chat Completions URL (пусто = стандартный)", "Chat Completions URL (blank = default)", "Chat Completions URL (空欄 = 標準)", "Chat Completions URL（留空使用默认值）"),
+                        l.t(
+                            "Chat Completions URL (пусто = стандартный)",
+                            "Chat Completions URL (blank = default)",
+                            "Chat Completions URL (空欄 = 標準)",
+                            "Chat Completions URL（留空使用默认值）",
+                        ),
                     );
                     if selected == "nvidia_fallback" {
                         hint(
@@ -916,7 +929,12 @@ impl Studio {
                 && self.draft.needs_nvidia_tts(inbound)
         });
         ui.collapsing(
-            l.t("Параметры голоса и терминов", "Voice, TTS and glossary", "音声と TTS と用語集", "语音、TTS 和术语表"),
+            l.t(
+                "Параметры голоса и терминов",
+                "Voice, TTS and glossary",
+                "音声と TTS と用語集",
+                "语音、TTS 和术语表",
+            ),
             |ui| {
                 ui.horizontal(|ui| {
                     ui.label(l.t("Синтез речи", "Speech synthesis", "音声合成", "语音合成"));
@@ -930,7 +948,11 @@ impl Studio {
                         .show_ui(ui, |ui| {
                             ui.selectable_value(&mut selected, "auto".into(), "Auto (recommended)");
                             ui.selectable_value(&mut selected, "voicekit".into(), "Voice Kit only");
-                            ui.selectable_value(&mut selected, "nvidia_magpie".into(), "NVIDIA Magpie only");
+                            ui.selectable_value(
+                                &mut selected,
+                                "nvidia_magpie".into(),
+                                "NVIDIA Magpie only",
+                            );
                         });
                     self.draft.data["tts"]["provider"] = selected.into();
                 });
@@ -941,8 +963,16 @@ impl Studio {
                     "自动：俄语等 9 种语言使用 Voice Kit；NVIDIA endpoint 可访问模型时，Magpie 额外支持越南语、印地语、阿拉伯语和葡萄牙语。",
                 ));
                 self.edit(ui, "/voicekit/voice", "Voice Kit voice ID (for example preset_anna)");
-                self.edit(ui, "/nvidia/tts_voice", "NVIDIA Magpie voice ID (optional; leave blank for model default)");
-                self.edit(ui, "/nvidia/tts_base_url", "NVIDIA Magpie endpoint URL (blank = hosted NVIDIA endpoint)");
+                self.edit(
+                    ui,
+                    "/nvidia/tts_voice",
+                    "NVIDIA Magpie voice ID (optional; leave blank for model default)",
+                );
+                self.edit(
+                    ui,
+                    "/nvidia/tts_base_url",
+                    "NVIDIA Magpie endpoint URL (blank = hosted NVIDIA endpoint)",
+                );
                 if (magpie_tts_needed || tts_provider == "auto" || tts_provider == "nvidia_magpie")
                     && self.draft.s("/translation/provider") == "mymemory"
                 {
@@ -963,12 +993,22 @@ impl Studio {
                 self.edit(
                     ui,
                     "/outbound/source_language",
-                    l.t("Мой язык (пусто — автоопределение)", "My language (blank = auto-detect)", "自分の言語 (空欄 = 自動検出)", "我的语言（留空自动检测）"),
+                    l.t(
+                        "Мой язык (пусто — автоопределение)",
+                        "My language (blank = auto-detect)",
+                        "自分の言語 (空欄 = 自動検出)",
+                        "我的语言（留空自动检测）",
+                    ),
                 );
                 self.edit(
                     ui,
                     "/inbound/source_language",
-                    l.t("Язык собеседников (пусто — автоопределение)", "Other speakers' language (blank = auto-detect)", "相手の言語 (空欄 = 自動検出)", "其他说话者的语言（留空自动检测）"),
+                    l.t(
+                        "Язык собеседников (пусто — автоопределение)",
+                        "Other speakers' language (blank = auto-detect)",
+                        "相手の言語 (空欄 = 自動検出)",
+                        "其他说话者的语言（留空自动检测）",
+                    ),
                 );
                 self.edit(
                     ui,
