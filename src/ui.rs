@@ -1123,13 +1123,6 @@ impl Studio {
             });
         });
         self.checklist(ui, ctx);
-        ui.label(bold(l.step(1), 16.));
-        if let Some(p) = engines(ui, self.cfg.engine(false), "", l) {
-            self.setup_page(1);
-            self.draft.data["provider"] = p.into();
-            self.error.clear();
-        }
-        ui.add_space(5.);
         ui.columns(2, |cols| {
             let mut panels: [_; 2] = std::array::from_fn(|i| card_frame().begin(&mut cols[i]));
             for (i, panel) in panels.iter_mut().enumerate() {
