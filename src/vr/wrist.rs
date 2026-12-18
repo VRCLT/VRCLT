@@ -639,6 +639,10 @@ impl Layout {
     }
 }
 pub(super) fn available(view: &View, inbound: bool) -> Vec<&str> {
+    // Incoming player speech always targets Russian; do not expose target-language cycling.
+    if inbound {
+        return vec!["ru"];
+    }
     let c = &view.cfg;
     let engine = c.engine(inbound);
     let favorites = c

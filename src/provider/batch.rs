@@ -206,7 +206,18 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
             }
         }
     } else {
-        None
+        // Prepare the RU/EN Vosk model opportunistically for cloud-STT failover.
+        // Failure to initialize this optional backup must not stop Voice Kit.
+        let language = if lane.inbound { "en" } else { "ru" }.to_owned();
+        match crate::audio::local_asr::LocalAsr::install(&language).await {
+            Ok(_) => match tokio::task::spawn_blocking(move || {
+                crate::audio::local_asr::LocalAsr::open(&language)
+            }).await {
+                Ok(Ok(asr)) => Some(Arc::new(asr)),
+                _ => None,
+            },
+            Err(_) => None,
+        }
     };
 
     let local_argos = if cfg.s("/translation/provider") == "argos" {
@@ -352,38 +363,56 @@ async fn process_utterance(
         if !requested_language.is_empty() && requested_language != "auto" {
             form = form.text("language", language_code(requested_language));
         }
-        let response = client
-            .post(format!("{VOICE_KIT}/v1/transcribe/sync"))
-            .header("X-Api-Key", voicekit_key)
-            .multipart(form)
-            .send()
-            .await
-            .context("Запрос распознавания Voice Kit не выполнен")?;
-        let transcription = json_response(response, "Распознавание Voice Kit").await?;
-        let original = first_string(&transcription, &["transcript", "text"])
-            .or_else(|| {
-                transcription["segments"].as_array().map(|segments| {
-                    segments.iter()
-                        .filter_map(|segment| segment["text"].as_str())
-                        .collect::<Vec<_>>()
-                        .join(" ")
+        let online = async {
+            let response = client
+                .post(format!("{VOICE_KIT}/v1/transcribe/sync"))
+                .header("X-Api-Key", voicekit_key)
+                .multipart(form)
+                .send()
+                .await
+                .context("Запрос распознавания Voice Kit не выполнен")?;
+            let transcription = json_response(response, "Распознавание Voice Kit").await?;
+            let original = first_string(&transcription, &["transcript", "text"])
+                .or_else(|| {
+                    transcription["segments"].as_array().map(|segments| {
+                        segments.iter()
+                            .filter_map(|segment| segment["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
                 })
-            })
-            .unwrap_or_default()
-            .trim()
-            .to_owned();
-        let source_language = first_string(
-            &transcription,
-            &["language", "language_code", "source_language", "detected_language"],
-        ).or_else(|| {
-            transcription["segments"].as_array().and_then(|segments| {
-                segments.iter().find_map(|segment| first_string(segment, &["language", "language_code"]))
-            })
-        }).or_else(|| {
-            let configured = cfg.s(Config::source_path(lane.inbound));
-            (!configured.is_empty()).then(|| configured.to_owned())
-        }).unwrap_or_else(|| "auto".into());
-        (original, source_language)
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            let source_language = first_string(
+                &transcription,
+                &["language", "language_code", "source_language", "detected_language"],
+            ).or_else(|| {
+                transcription["segments"].as_array().and_then(|segments| {
+                    segments.iter().find_map(|segment| first_string(segment, &["language", "language_code"]))
+                })
+            }).or_else(|| {
+                let configured = cfg.s(Config::source_path(lane.inbound));
+                (!configured.is_empty() && configured != "auto").then(|| configured.to_owned())
+            }).unwrap_or_else(|| "auto".into());
+            Ok::<_, anyhow::Error>((original, source_language))
+        }.await;
+        match online {
+            Ok(result) => result,
+            Err(primary) => {
+                if let Some(asr) = local_asr.clone() {
+                    let audio = pcm.to_vec();
+                    let fallback = tokio::task::spawn_blocking(move || asr.transcribe(&audio)).await?;
+                    if fallback.trim().is_empty() {
+                        return Err(anyhow!("Voice Kit failed ({primary:#}); Vosk fallback returned empty text"));
+                    }
+                    let source = if lane.inbound { "en" } else { "ru" };
+                    (fallback, source.to_owned())
+                } else {
+                    return Err(primary);
+                }
+            }
+        }
     };
 
     if original.is_empty() {
@@ -392,6 +421,12 @@ async fn process_utterance(
 
     let target_language = cfg.s(Config::target_path(lane.inbound));
     ensure!(!target_language.is_empty(), "Выберите язык перевода");
+
+    // If recognition confirms that the utterance is already in its destination
+    // language, discard it before translation and TTS (do not echo it back).
+    if same_language(&source_language, target_language) {
+        return Ok(());
+    }
 
     let translated = translate(
         client,
@@ -402,19 +437,33 @@ async fn process_utterance(
         local_argos,
     ).await?;
     ensure!(!translated.trim().is_empty(), "Сервис перевода вернул пустой результат");
+    ensure!(
+        normalized_text(&original) != normalized_text(translated.trim()),
+        "Перевод совпал с оригиналом; оригинальная фраза не будет показана или озвучена как перевод"
+    );
 
     lane.language_fragment(true, &original, "", &source_language);
     lane.language_fragment(false, translated.trim(), "", &source_language);
 
     if speak {
-        let audio = synthesize(
+        let audio = match synthesize(
             client,
             cfg,
             voicekit_key,
             translated.trim(),
             target_language,
         )
-        .await?;
+        .await {
+            Ok(audio) => audio,
+            Err(primary) if cfg.s("/tts/provider") == "voicekit" => {
+                synthesize_rhvoice(translated.trim(), target_language)
+                    .await
+                    .map_err(|fallback| anyhow!(
+                        "Voice Kit TTS failed ({primary}); RHVoice fallback failed ({fallback})"
+                    ))?
+            }
+            Err(error) => return Err(error),
+        };
         if !audio.is_empty() {
             lane.play(&audio);
         }
@@ -432,18 +481,48 @@ async fn translate(
 ) -> Result<String> {
     let provider = cfg.s("/translation/provider");
     match provider {
-        "mymemory" => translate_mymemory(client, text, source, target).await,
+        "mymemory" => match translate_mymemory(client, text, source, target).await {
+            Ok(result) => Ok(result),
+            Err(primary) => translate_local_argos_fallback(local_argos, text, source, target)
+                .await
+                .map_err(|fallback| anyhow!("MyMemory failed ({primary}); Argos fallback failed ({fallback})")),
+        },
         "argos" => translate_argos(local_argos, text, source, target).await,
         "gigachat_fallback" => match translate_gigachat(client, cfg, text, source, target).await {
             Ok(result) => Ok(result),
-            Err(primary) => translate_mymemory(client, text, source, target)
+            Err(primary) => translate_local_argos_fallback(local_argos, text, source, target)
                 .await
                 .map_err(|fallback| anyhow!(
-                    "GigaChat недоступен ({primary}); MyMemory также не ответил ({fallback})"
+                    "GigaChat failed ({primary}); Argos fallback failed ({fallback})"
                 )),
         },
-        _ => translate_gigachat(client, cfg, text, source, target).await,
+        _ => match translate_gigachat(client, cfg, text, source, target).await {
+            Ok(result) => Ok(result),
+            Err(primary) => translate_local_argos_fallback(local_argos, text, source, target)
+                .await
+                .map_err(|fallback| anyhow!("GigaChat failed ({primary}); Argos fallback failed ({fallback})")),
+        },
     }
+}
+
+async fn translate_local_argos_fallback(
+    worker: Option<Arc<Mutex<ArgosWorker>>>,
+    text: &str,
+    source: &str,
+    target: &str,
+) -> Result<String> {
+    let worker = match worker {
+        Some(worker) => worker,
+        None => tokio::task::spawn_blocking(shared_argos_worker).await??,
+    };
+    // "auto" is only used for incoming cloud-detected speech. The local backup
+    // uses the configured default source language (English) for Argos RU/EN pairs.
+    let local_source = if source.trim().eq_ignore_ascii_case("auto") {
+        "en"
+    } else {
+        source
+    };
+    translate_argos(Some(worker), text, local_source, target).await
 }
 
 async fn translate_gigachat(
@@ -749,6 +828,27 @@ fn language_code(language: &str) -> String {
     }
 }
 
+fn normalized_text(text: &str) -> String {
+    text.chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn same_language(source: &str, target: &str) -> bool {
+    let canonical = |language: &str| {
+        let value = language.trim().to_ascii_lowercase();
+        match value.as_str() {
+            "russian" | "русский" | "русский язык" => "ru".to_owned(),
+            "english" | "английский" | "английский язык" => "en".to_owned(),
+            _ => language_code(&value),
+        }
+    };
+    let from = canonical(source);
+    let to = canonical(target);
+    !from.is_empty() && from != "auto" && from == to
+}
+
 fn language_name(language: &str) -> String {
     let code = language_code(language);
     match code.as_str() {
@@ -904,6 +1004,22 @@ fn wav_to_pcm24k(wav: &[u8]) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchanged_translation_is_suppressed_even_when_language_detection_is_unknown() {
+        assert_eq!(normalized_text("Hello, WORLD!"), normalized_text("hello world"));
+        assert_ne!(normalized_text("Hello"), normalized_text("Привет"));
+    }
+
+    #[test]
+    fn same_language_is_skipped_for_codes_and_detected_language_names() {
+        assert!(same_language("ru-RU", "ru"));
+        assert!(same_language("Russian", "ru"));
+        assert!(same_language("Русский язык", "ru"));
+        assert!(same_language("English", "en"));
+        assert!(!same_language("auto", "ru"));
+        assert!(!same_language("en", "ru"));
+    }
 
     #[test]
     fn wav_header_has_expected_pcm_format() {

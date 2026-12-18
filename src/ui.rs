@@ -38,7 +38,6 @@ pub struct Studio {
     lang: Lang,
     checks: checkup::Checkup,
     osc_health: Arc<std::sync::atomic::AtomicU8>,
-    installer: Option<Receiver<anyhow::Result<()>>>,
     running: bool,
     pending_volume: Option<(i32, Instant)>,
     rt: Runtime,
@@ -59,7 +58,6 @@ pub struct Studio {
     about: bool,
     updates: crate::update::Updater,
     updates_open: bool,
-    voice_help: bool,
     held: bool,
     tray: Option<TrayIcon>,
     overlay: subtitles::DesktopOverlay,
@@ -88,16 +86,6 @@ impl Studio {
         }
         let lang = cfg.lang(&platform::locale());
         apply_scripts(ctx, Scripts::of(&cfg, lang));
-        let any_active = cfg.translation_active(false) || cfg.translation_active(true);
-        let needs_voicekit = any_active && (
-            cfg.s("/stt/provider") != "vosk"
-                || (cfg.b("/outbound/voice_output") && !cfg.b("/outbound/text_only") && cfg.s("/tts/provider") == "voicekit")
-                || (cfg.b("/inbound/play_audio") && cfg.s("/tts/provider") == "voicekit")
-        );
-        let needs_gigachat = any_active && cfg.s("/translation/provider") == "gigachat";
-        let missing_cloud_key = (needs_voicekit && cfg.key("voicekit").is_empty())
-            || (needs_gigachat && cfg.key("gigachat").is_empty());
-        let first = !path.exists() || (!cfg.b("/meta/setup_done") && missing_cloud_key);
         let (tx, events) = mpsc::channel();
         let (notify, paint) = (tx.clone(), ctx.clone());
         TrayIconEvent::set_event_handler(Some(move |e| {
@@ -137,7 +125,6 @@ impl Studio {
             lang,
             checks: Default::default(),
             osc_health: Default::default(),
-            installer: None,
             running: false,
             pending_volume: None,
             rt,
@@ -158,7 +145,6 @@ impl Studio {
             about: false,
             updates: Default::default(),
             updates_open: false,
-            voice_help: false,
             held: false,
             tray,
             overlay,
@@ -166,9 +152,9 @@ impl Studio {
             hotkeys: None,
         };
         app.discover(ctx);
-        if !first && !app.load_error && Self::validate(&app.cfg, app.lang, app.cable()).is_ok() {
-            app.start(ctx);
-        } else if !app.load_error {
+        // Translation is deliberately not auto-started on application launch.
+        // Keep the VR UI available; session activation is an explicit user action.
+        if !app.load_error {
             app.start_vr(ctx);
         }
         app
@@ -191,14 +177,8 @@ impl Studio {
         }
     }
     fn choose_text_mode(&mut self, text: bool, ctx: &Context) {
-        if !text && self.cable() != Cable::Ready {
-            self.voice_help = true;
-            if self.devices_rx.is_none() {
-                self.discover(ctx);
-            }
-        } else {
-            self.change_lane(0, "/outbound/text_only", text.into(), ctx);
-        }
+        // Text/voice choice is not gated by any particular virtual audio driver.
+        self.change_lane(0, "/outbound/text_only", text.into(), ctx);
     }
     fn setup_page(&mut self, n: usize) {
         if self.page == Page::Live {
@@ -842,22 +822,17 @@ impl Studio {
         }
         let local_source_required =
             stt == "vosk" || self.draft.s("/translation/provider") == "argos";
+        // Microphone source is invariant: Russian. Only incoming local ASR needs
+        // a selectable language (English is the default fallback).
+        self.draft.data["outbound"]["source_language"] = "ru".into();
         if local_source_required {
-            if self.draft.s("/outbound/source_language").is_empty() {
-                self.draft.data["outbound"]["source_language"] = "ru".into();
-            }
-            if self.draft.s("/inbound/source_language").is_empty() {
-                self.draft.data["inbound"]["source_language"] = "en".into();
-            }
+            self.draft.data["inbound"]["source_language"] = "en".into();
             if stt == "vosk" {
                 hint(ui, "Локально. Модель RU/EN: 40–45 МБ на диске, около 300 МБ ОЗУ на язык.");
             } else {
-                hint(ui, "Argos требует исходный язык. Для автоматического определения выбери GigaChat или MyMemory.");
+                hint(ui, "Argos требует исходный язык. Для речи игроков исходный язык по умолчанию — английский.");
             }
-            ui.horizontal(|ui| {
-                self.source_language(ui, "/outbound/source_language", "Моя речь");
-                self.source_language(ui, "/inbound/source_language", "Речь других");
-            });
+            hint(ui, "Речь игроков: исходный язык для локального распознавания закреплён на английском.");
         }
 
         ui.add_space(6.);
@@ -868,12 +843,12 @@ impl Studio {
                 .selected_text(match translator.as_str() {
                     "mymemory" => "MyMemory — без ключа",
                     "argos" => "Argos — офлайн",
-                    "gigachat_fallback" => "GigaChat → MyMemory",
+                    "gigachat_fallback" => "GigaChat → Argos (локально)",
                     _ => "GigaChat",
                 })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut translator, "gigachat".into(), "GigaChat");
-                    ui.selectable_value(&mut translator, "gigachat_fallback".into(), "GigaChat → MyMemory");
+                    ui.selectable_value(&mut translator, "gigachat_fallback".into(), "GigaChat → Argos (локально)");
                     ui.selectable_value(&mut translator, "mymemory".into(), "MyMemory — без ключа");
                     ui.selectable_value(&mut translator, "argos".into(), "Argos — офлайн");
                 });
@@ -886,7 +861,7 @@ impl Studio {
             }
             "gigachat_fallback" => {
                 self.key_editor(ui, "gigachat");
-                hint(ui, "При ошибке GigaChat используется MyMemory (лимит 5 000 символов/сутки).");
+                hint(ui, "При ошибке GigaChat сразу используется локальный Argos Translate.");
             }
             "mymemory" => hint(ui, "Без ключа. Анонимный лимит — 5 000 символов в сутки."),
             "argos" => hint(ui, "Полностью офлайн после установки Argos Translate и языковых моделей."),
@@ -915,20 +890,6 @@ impl Studio {
             ui.add_space(6.);
             self.key_editor(ui, "voicekit");
         }
-    }
-
-    fn source_language(&mut self, ui: &mut Ui, path: &str, label: &str) {
-        let mut value = self.draft.s(path).to_owned();
-        ui.horizontal(|ui| {
-            ui.label(label);
-            ComboBox::from_id_salt(path)
-                .selected_text(if value == "en" { "Английский" } else { "Русский" })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut value, "ru".into(), "Русский");
-                    ui.selectable_value(&mut value, "en".into(), "Английский");
-                });
-        });
-        *self.draft.data.pointer_mut(path).unwrap() = value.into();
     }
 
     fn key_editor(&mut self, ui: &mut Ui, provider: &str) {
@@ -967,41 +928,15 @@ impl Studio {
                 self.device(ui, "/outbound/mic_device", true);
                 self.filter_form(ui, false);
                 self.device(ui, "/outbound/tts_device", false);
-                hint(ui,l.t("VB-Cable을 쓰면 여기는 CABLE Input, 대화 앱의 마이크는 CABLE Output으로 선택하세요.","For VB-Cable, select CABLE Input here and CABLE Output as the microphone in your chat app.","VB-Cable はここで CABLE Input、通話アプリのマイクで CABLE Output を選択します。","使用 VB-Cable 时，此处选择 CABLE Input，通话应用的麦克风选择 CABLE Output。"));
+                hint(ui, "Выход TTS можно направить на Voicemeeter Input или любое устройство. В голосовом приложении выбери соответствующий виртуальный микрофон.");
                 let mut volume = self.draft.voice_volume();
                 let mut monitor = self.draft.s("/outbound/monitor_device").to_owned();
-                ui.add_enabled_ui(self.cable() == Cable::Ready, |ui| {
-                    self.voice_controls(ui, &mut volume, &mut monitor)
-                });
+                self.voice_controls(ui, &mut volume, &mut monitor);
                 if volume != self.draft.voice_volume() {
                     self.draft.data["outbound"]["tts_gain"] = (f64::from(volume) / 100.).into();
                 }
                 self.draft.data["outbound"]["monitor_device"] = monitor.into();
-                if self.cable() == Cable::Missing {
-                    if ui
-                        .add_enabled(
-                            self.installer.is_none(),
-                            Button::new(l.t(
-                                "VB-Audio 공식 설치 프로그램 실행",
-                                "Run VB-Audio installer",
-                                "VB-Audio 公式セットアップを起動",
-                                "运行 VB-Audio 官方安装程序",
-                            )),
-                        )
-                        .clicked()
-                    {
-                        self.install_driver(ctx);
-                    }
-                    ui.hyperlink_to(
-                        l.t(
-                            "VB-Cable 설치 페이지 ↗",
-                            "Get VB-Cable ↗",
-                            "VB-Cable を入手 ↗",
-                            "获取 VB-Cable ↗",
-                        ),
-                        "https://vb-audio.com/Cable/",
-                    );
-                }
+                // External virtual cable installation is not part of VRCLT anymore.
             }
             if self.draft.b("/inbound/enabled") {
                 let p = self.draft.s("/inbound/process");
@@ -1028,14 +963,12 @@ impl Studio {
             ),
             |ui| {
                 if self.draft.s("/app/mode") == "vrchat" {
-                    let cable = self.cable();
-                    if let Some(text) = send_mode_control(ui, l, cable, &self.draft) {
-                        if !text && cable != Cable::Ready {
-                            self.voice_help = true;
-                        } else {
-                            self.draft.data["outbound"]["text_only"] = text.into();
-                        }
-                    }
+                    self.check(
+                        ui,
+                        "/outbound/voice_output",
+                        l.t("번역 음성 출력", "Play translated voice", "翻訳音声を再生", "播放翻译语音"),
+                    );
+                    self.draft.data["outbound"]["text_only"] = false.into();
                     self.check(
                         ui,
                         "/outbound/chatbox",
@@ -1370,22 +1303,27 @@ impl Studio {
                     .size(13.)
                     .color(MUTE),
             );
-            ComboBox::from_id_salt(p)
-                .width(ui.available_width().min(240.))
-                .selected_text(named(lang_name_for(&current, l)))
-                .show_ui(ui, |ui| {
-                    for code in ["ko", "en", "ja", "zh-Hans", "zh-Hant"] {
-                        ui.selectable_value(&mut current, code.into(), named(lang_name_for(code, l)));
-                    }
-                    ui.separator();
-                    for &(code, _) in LANGUAGES {
-                        if crate::provider::supports_target(self.cfg.engine(inbound), code)
-                            && !["ko", "en", "ja", "zh-Hans", "zh-Hant"].contains(&code)
-                        {
+            if inbound {
+                current = "ru".to_owned();
+                ui.label(named(lang_name_for("ru", l)));
+            } else {
+                ComboBox::from_id_salt(p)
+                    .width(ui.available_width().min(240.))
+                    .selected_text(named(lang_name_for(&current, l)))
+                    .show_ui(ui, |ui| {
+                        for code in ["ko", "en", "ja", "zh-Hans", "zh-Hant"] {
                             ui.selectable_value(&mut current, code.into(), named(lang_name_for(code, l)));
                         }
-                    }
-                });
+                        ui.separator();
+                        for &(code, _) in LANGUAGES {
+                            if crate::provider::supports_target(self.cfg.engine(inbound), code)
+                                && !["ko", "en", "ja", "zh-Hans", "zh-Hant"].contains(&code)
+                            {
+                                ui.selectable_value(&mut current, code.into(), named(lang_name_for(code, l)));
+                            }
+                        }
+                    });
+            }
         });
         if current != self.cfg.s(p) {
             self.change_lane(i, p, current.into(), ctx);
@@ -1397,21 +1335,19 @@ impl Studio {
             }
 
         });
-        if !inbound && self.cfg.s("/app/mode") == "vrchat" {
-            if let Some(text) = send_mode_control(ui, l, self.cable(), &self.cfg) {
-                self.choose_text_mode(text, ctx);
-            }
-        } else if !inbound && self.cfg.b("/outbound/voice_output") && self.cable() != Cable::Ready {
+        if !inbound {
+            let mut voice_output = self.cfg.b("/outbound/voice_output");
             if ui
-                .link(l.t(
-                    "번역 음성 사용 안내",
-                    "Voice mode setup",
-                    "音声モードの案内",
-                    "语音模式设置",
-                ))
-                .clicked()
+                .checkbox(
+                    &mut voice_output,
+                    l.t("번역 음성 출력", "Play translated voice", "翻訳音声を再生", "播放翻译语音"),
+                )
+                .changed()
             {
-                self.voice_help = true;
+                self.change_lane(0, "/outbound/voice_output", voice_output.into(), ctx);
+            }
+            if self.cfg.b("/outbound/text_only") {
+                self.change_lane(0, "/outbound/text_only", false.into(), ctx);
             }
         }
 
@@ -1460,17 +1396,12 @@ impl Studio {
             let mut volume = self.volume();
             let mut monitor = self.cfg.s("/outbound/monitor_device").to_owned();
             let was = volume;
-            ui.add_enabled_ui(self.cable() == Cable::Ready, |ui| {
-                self.voice_controls(ui, &mut volume, &mut monitor)
-            });
+            self.voice_controls(ui, &mut volume, &mut monitor);
             if was != volume {
                 self.preview_volume(volume);
                 ctx.request_repaint_after(Duration::from_millis(220));
             }
             self.change_monitor(monitor);
-            if self.cable() == Cable::Ready && self.cfg.b("/outbound/text_only") {
-                hint(ui, l.text_only_audio_hint());
-            }
         }
     }
     fn lane_status(&mut self, ui: &mut Ui, i: usize) {
@@ -1507,12 +1438,6 @@ impl Studio {
                 Phase::Connecting => l.t("엔진 연결 중", "Connecting", "接続中", "正在连接"),
                 Phase::Live => l.t("엔진 연결됨", "Connected", "接続済み", "已连接"),
                 Phase::Retry => l.t("재연결 중", "Reconnecting", "再接続中", "重新连接中"),
-                _ if lane.as_ref().is_some_and(|l| !l.translating) => l.t(
-                    "VB-CABLE로 원래 목소리 전달",
-                    "Original microphone to VB-CABLE",
-                    "元の音声を VB-CABLE へ送信",
-                    "原声传至 VB-CABLE",
-                ),
                 _ => l.t("음성 대기", "Listening", "音声待機中", "等待语音"),
             })
             .size(14.)
@@ -1643,38 +1568,7 @@ impl Studio {
         });
     }
 }
-fn send_mode_control(ui: &mut Ui, l: Lang, cable: Cable, cfg: &Config) -> Option<bool> {
-    let text = cable.text_only(cfg);
-    let mut choice = None;
-    ui.horizontal_wrapped(|ui| {
-        hint(ui, l.t("보내는 방식", "Send as", "送信方法", "发送方式"));
-        let label = RichText::new(cable.voice_label(l));
-        let mut voice = ui.selectable_label(
-            !text,
-            if cable == Cable::Ready {
-                label
-            } else {
-                label.weak()
-            },
-        );
-        if cable != Cable::Ready {
-            voice = voice.on_hover_text(cable.guidance(l));
-        }
-        if voice.clicked() {
-            choice = Some(false);
-        }
-        if ui
-            .selectable_label(
-                text,
-                l.t("텍스트 모드", "Text only", "テキストモード", "文本模式"),
-            )
-            .clicked()
-        {
-            choice = Some(true);
-        }
-    });
-    choice
-}
+
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         apply_scripts(ctx, Scripts::of(&self.cfg, self.lang));
@@ -1761,16 +1655,9 @@ impl eframe::App for Studio {
                 Action::Language(s) => {
                     self.change_lane(0, "/outbound/target_language", s.into(), ctx)
                 }
-                Action::SubtitleLanguage(s) => {
-                    self.change_lane(1, "/inbound/target_language", s.into(), ctx)
+                Action::SubtitleLanguage(_) => {
+                    // Incoming player speech is always translated to Russian.
                 }
-            }
-        }
-        if let Some(result) = self.installer.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            self.installer = None;
-            match result {
-                Ok(()) => self.discover(ctx),
-                Err(e) => self.error = e.to_string(),
             }
         }
         if let Some(rx) = &self.devices_rx {
@@ -1871,54 +1758,6 @@ impl eframe::App for Studio {
             });
         self.checkup_dialog(ctx);
         self.update_dialog(ctx);
-        if self.voice_help {
-            let l = self.lang;
-            let cable = self.cable();
-            let modal = Modal::new(Id::new("voice-cable-help")).show(ctx, |ui| {
-                ui.set_max_width(400.);
-                ui.heading(l.t("번역 음성", "Translated voice", "翻訳音声", "翻译语音"));
-                ui.label(cable.guidance(l));
-                ui.label(l.t(
-                    "텍스트 번역과 상대방 자막은 케이블 없이 사용할 수 있습니다.",
-                    "Text translation and incoming captions work without the cable.",
-                    "テキスト翻訳と相手の字幕はケーブルなしで使えます。",
-                    "文字翻译和对方字幕无需虚拟声卡。",
-                ));
-                ui.horizontal_wrapped(|ui| {
-                    if cable == Cable::Missing {
-                        ui.hyperlink_to(
-                            l.t(
-                                "VB-Audio 공식 설치 페이지",
-                                "VB-Audio download page",
-                                "VB-Audio 公式配布ページ",
-                                "VB-Audio 官方下载页",
-                            ),
-                            "https://vb-audio.com/Cable/",
-                        );
-                    }
-                    if ui
-                        .add_enabled(
-                            self.devices_rx.is_none(),
-                            Button::new(l.t(
-                                "장치 다시 찾기",
-                                "Refresh devices",
-                                "機器を再検出",
-                                "刷新设备",
-                            )),
-                        )
-                        .clicked()
-                    {
-                        self.discover(ctx);
-                    }
-                    if ui.button(l.t("닫기", "Close", "閉じる", "关闭")).clicked() {
-                        self.voice_help = false;
-                    }
-                });
-            });
-            if modal.should_close() {
-                self.voice_help = false;
-            }
-        }
         if self.about {
             Window::new("VRCLT")
                 .open(&mut self.about)

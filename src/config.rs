@@ -112,20 +112,10 @@ impl Config {
                 cfg.data["ui"]["lang"] = "ru".into();
             }
             let local_stt = cfg.s("/stt/provider") == "vosk";
-            let outbound_source = if local_stt && cfg.s("/outbound/source_language").is_empty() {
-                "ru".to_owned()
-            } else if local_stt {
-                cfg.s("/outbound/source_language").to_owned()
-            } else {
-                String::new()
-            };
-            let inbound_source = if local_stt && cfg.s("/inbound/source_language").is_empty() {
-                "en".to_owned()
-            } else if local_stt {
-                cfg.s("/inbound/source_language").to_owned()
-            } else {
-                String::new()
-            };
+            // The user's microphone input is always Russian. Player audio uses
+            // automatic detection online and English as the local Vosk fallback.
+            let outbound_source = "ru".to_owned();
+            let inbound_source = if local_stt { "en".to_owned() } else { "auto".to_owned() };
             let outbound_target = if cfg.s("/outbound/target_language").is_empty() {
                 "en".to_owned()
             } else { cfg.s("/outbound/target_language").to_owned() };
@@ -154,7 +144,20 @@ impl Config {
                 translation.remove("mymemory_email");
             }
         }
-        cfg.data["config_version"] = 4.into();
+        // Enforce the fixed language direction even for already migrated v4 configs.
+        cfg.data["outbound"]["source_language"] = "ru".into();
+        cfg.data["inbound"]["target_language"] = "ru".into();
+        if cfg.s("/stt/provider") == "vosk" || cfg.s("/translation/provider") == "argos" {
+            cfg.data["inbound"]["source_language"] = "en".into();
+        } else {
+            cfg.data["inbound"]["source_language"] = "auto".into();
+        }
+        // v5 removes VB-CABLE as the default output route. Clear legacy CABLE Input
+        // so users can choose their Voicemeeter endpoint or the Windows default.
+        if version < 5 && cfg.s("/outbound/tts_device").to_ascii_lowercase().starts_with("cable input") {
+            cfg.data["outbound"]["tts_device"] = "".into();
+        }
+        cfg.data["config_version"] = 5.into();
         if let Some(lines) = cfg.data["outbound"]["glossary"].as_array() {
             let terms = lines
                 .iter()
@@ -305,7 +308,7 @@ mod tests {
         cfg.save(&path).unwrap();
         let saved = Config::load(&path).unwrap();
         assert_eq!(saved.data["future"]["values"][1], 2);
-        assert_eq!(saved.data["config_version"].as_u64(), Some(4));
+        assert_eq!(saved.data["config_version"].as_u64(), Some(5));
     }
 
     #[test]
