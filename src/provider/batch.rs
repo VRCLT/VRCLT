@@ -763,7 +763,7 @@ $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $culture = $env:VRCLT_TTS_CULTURE
 $v = $s.GetInstalledVoices() | Where-Object {
     $_.VoiceInfo.Culture.Name.StartsWith($culture, [System.StringComparison]::OrdinalIgnoreCase) -and
-    ($_.VoiceInfo.Name -match 'RHVoice' -or $_.VoiceInfo.Description -match 'RHVoice')
+    ($_.VoiceInfo.Name -match 'RHVoice|Bdl' -or $_.VoiceInfo.Description -match 'RHVoice')
 } | Select-Object -First 1
 if ($null -eq $v) { throw "Не найден голос RHVoice для языка $culture. Установи голос RHVoice." }
 $s.SelectVoice($v.VoiceInfo.Name)
