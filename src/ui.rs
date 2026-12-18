@@ -974,10 +974,10 @@ impl Studio {
                     ui,
                     "/outbound/glossary",
                     l.t(
-                        "Словарь терминов (пока используется только совместимыми переводчиками)",
-                        "Glossary (currently used only by compatible translators)",
-                        "用語集 (対応する翻訳サービスのみ)",
-                        "术语表（目前仅兼容的翻译服务使用）",
+                        "Словарь терминов (NVIDIA NIM; MyMemory его игнорирует)",
+                        "Glossary (used by NVIDIA NIM; MyMemory ignores it)",
+                        "用語集 (NVIDIA NIM で使用、MyMemory は無視)",
+                        "术语表（NVIDIA NIM 使用；MyMemory 忽略）",
                     ),
                 );
             },
