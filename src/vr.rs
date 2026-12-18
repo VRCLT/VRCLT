@@ -464,8 +464,8 @@ fn render(
                 c.b(Config::speech_filter_path(false)),
                 c.b(Config::speech_filter_path(true)),
             );
-            if filter_status != last_filter_status {
-                last_filter_status = filter_status;
+            if last_filter_status != Some(filter_status) {
+                last_filter_status = Some(filter_status);
                 menu.dirty = true;
             }
             let view_changed = !previous_view
