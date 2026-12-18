@@ -71,7 +71,7 @@ outbound:                 # my voice -> others (VRChat hears the translation)
   echo_target_language: false
   mic_device: ""          # substring of device name; "" = default input
   speech_filter: false
-  tts_device: CABLE Input # VB-Cable playback side (VRChat mic = CABLE Output)
+  tts_device: ""          # output endpoint: default, Voicemeeter Input, or any Windows device
   tts_gain: 1.0           # translated-voice volume 0.0-2.0 (also the monitor)
   monitor_device: ""      # also hear the translation myself ("" = off)
   text_only: false        # true = original mic passthrough + translated OSC text only
