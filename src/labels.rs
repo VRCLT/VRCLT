@@ -115,7 +115,6 @@ fn russian<'a>(en: &'a str) -> Option<&'a str> {
         "Grip to move / drag a corner to resize" => "Grip — перемещение / угол — размер",
         "Hear my translation" => "Слушать мой перевод",
         "Height" => "Высота",
-        "If the key is right, check that the Soniox region matches the project that issued it." => "Проверьте регион проекта, в котором выдан ключ.",
         "Install VB-Cable" => "Установить VB-CABLE",
         "Install and restart now" => "Установить и перезапустить",
         "Interface language" => "Язык интерфейса",
