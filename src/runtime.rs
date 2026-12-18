@@ -770,9 +770,10 @@ mod tests {
             Some((false, false, Some("CABLE-B Input".into())))
         );
         devices.cable_mics.clear();
-        assert_eq!(select(&cfg, false, &devices), None);
+        // Direct TTS output no longer depends on a VB-CABLE endpoint.
+        assert_eq!(select(&cfg, false, &devices), Some((true, true, None)));
         cfg.data["outbound"]["enabled"] = true.into();
-        assert_eq!(select(&cfg, false, &devices), Some((true, false, None)));
+        assert_eq!(select(&cfg, false, &devices), Some((true, true, None)));
         cfg.data["inbound"]["play_audio"] = true.into();
         assert!(
             AudioRoute::select(&cfg, true, false, &devices)
@@ -780,7 +781,7 @@ mod tests {
                 .speak
         );
         devices.cable_speakers.clear();
-        assert_eq!(select(&cfg, false, &devices), Some((true, false, None)));
+        assert_eq!(select(&cfg, false, &devices), Some((true, true, None)));
         assert_eq!(select(&cfg, true, &devices), None);
     }
     #[test]
