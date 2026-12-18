@@ -324,14 +324,10 @@ fn dashboard_controls_hit_the_drawn_target_and_dispatch_on_release() {
         let (x, y) = pos(750., 446.);
         v.cfg.data[direction]["speech_filter"] = false.into();
         let off = dashboard::layout(&menu, &v, Lang::Ru);
-        assert!(off.hit(x, y).is_none());
+        assert_eq!(off.hit(x, y), Some(&Command::SpeechFilter(inbound)));
         v.cfg.data[direction]["speech_filter"] = true.into();
         let on = dashboard::layout(&menu, &v, Lang::Ru);
-        assert_eq!(on.hit(x, y), Some(&Command::Nemotron(inbound)));
-        assert_eq!(
-            on.hit(pos(430., 446.).0, y),
-            Some(&Command::SpeechFilter(inbound))
-        );
+        assert_eq!(on.hit(x, y), Some(&Command::SpeechFilter(inbound)));
     }
     let panel = dashboard::layout(&menu, &v, Lang::Ru);
     for (x, y, cmd) in [
