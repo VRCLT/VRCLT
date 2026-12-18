@@ -664,6 +664,9 @@ async fn synthesize_rhvoice(text: &str, language: &str) -> Result<Vec<u8>> {
         "ka" => "ka",
         "tt" => "tt",
         "ky" => "ky",
+        "eo" => "eo",
+        "mk" => "mk",
+        "sq" => "sq",
         _ => bail!("RHVoice не поддерживает язык {language}"),
     };
     let text = text.to_owned();
