@@ -736,6 +736,7 @@ mod tests {
         use crate::setup::Environment;
         let devices = Environment::default();
         let mut cfg = Config::default();
+        cfg.data["dashboard"]["translation_on"] = true.into();
         cfg.data["outbound"]["text_only"] = false.into();
         cfg.data["outbound"]["voice_output"] = true.into();
         let select = |c: &Config, held| {
