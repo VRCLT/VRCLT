@@ -309,6 +309,12 @@ impl Studio {
                     return Err((1, "Vosk поддерживает только русский и английский. Укажи исходный язык.".into()));
                 }
             }
+            if speaks
+                && c.s("/tts/provider") == "rhvoice"
+                && !Config::rhvoice_tts_supports(c.s(Config::target_path(inbound)))
+            {
+                return Err((1, "RHVoice не поддерживает выбранный язык. Выбери Voice Kit или отключи озвучку.".into()));
+            }
         }
         if gigachat_required && c.key("gigachat").is_empty() {
             return Err((1, format!("GigaChat — {}", l.key_needed())));
