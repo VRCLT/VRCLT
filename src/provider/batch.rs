@@ -405,7 +405,8 @@ async fn synthesize_magpie(
     let mut form = multipart::Form::new()
         .text("text", text.chars().take(2000).collect::<String>())
         .text("language", locale)
-        .text("encoding", "LINEAR_PCM");
+        .text("encoding", "LINEAR_PCM")
+        .text("sample_rate_hz", "22050");
     let voice = cfg.s("/nvidia/tts_voice");
     if !voice.is_empty() {
         form = form.text("voice", voice.to_owned());
