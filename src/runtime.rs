@@ -576,10 +576,12 @@ impl<'a> AudioRoute<'a> {
             });
         }
         let text = cfg.b("/outbound/text_only");
+        // Translated TTS plays to the chosen render endpoint (including Voicemeeter).
+        // VB-CABLE is only needed for raw microphone passthrough.
         let cable = devices.passthrough_output(cfg.s("/outbound/tts_device"));
         let passthrough = cable
             .filter(|_| text || !translating || cfg.b("/outbound/passthrough_while_translating"));
-        let speak = translating && !text && cable.is_some() && cfg.b("/outbound/voice_output");
+        let speak = translating && !text && cfg.b("/outbound/voice_output");
         (translating || passthrough.is_some()).then_some(Self {
             translating,
             speak,
