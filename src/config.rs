@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const ENGINES: [&str; 4] = ["gemini", "qwen", "openai", "soniox"];
+pub const ENGINES: [&str; 1] = ["voicekit"];
 /// Selectable Gemini translation models, newest (the default) first.
 pub const GEMINI_MODELS: [(&str, &str); 2] = [
     ("gemini-4-live-translate", "4 Live Translate"),
@@ -105,9 +105,20 @@ impl Config {
                 cfg = merged;
             }
         }
-        if cfg.s("/soniox/model") == "stt-rt-v5" {
-            cfg.data["soniox"]["model"] = "stt-rt-v6".into();
+        // Version 2 changes the default engine to the free, phrase-based API chain.
+        // Old provider IDs are no longer selectable; keep their keys only as inert legacy
+        // settings so this migration never sends audio to a retired provider.
+        if version < 2 {
+            if !ENGINES.contains(&cfg.s("/provider")) {
+                cfg.data["provider"] = "voicekit".into();
+            }
+            if !cfg.s("/inbound/provider").is_empty()
+                && !ENGINES.contains(&cfg.s("/inbound/provider"))
+            {
+                cfg.data["inbound"]["provider"] = "".into();
+            }
         }
+        cfg.data["config_version"] = 2.into();
         // Settings saved before 2.2 always carry the old default model, so move them
         // to the current one once. Choosing the older model afterwards is kept.
         if version < 1 && cfg.s("/model") == GEMINI_MODELS[1].0 {
@@ -201,13 +212,9 @@ impl Config {
             self.b("/outbound/enabled") && self.b("/dashboard/translation_on")
         }
     }
-    pub fn engine(&self, inbound: bool) -> &str {
-        let p = self.s("/inbound/provider");
-        if inbound && ENGINES.contains(&p) {
-            return p;
-        }
-        let p = self.s("/provider");
-        if ENGINES.contains(&p) { p } else { "gemini" }
+    pub fn engine(&self, _inbound: bool) -> &str {
+        // Only the modular Voice Kit pipeline is currently exposed in the UI.
+        "voicekit"
     }
     /// A Soniox host such as `stt-rt` in the region the key belongs to.
     pub fn soniox_host(&self, service: &str) -> String {
@@ -251,6 +258,8 @@ impl Config {
             return saved.into();
         }
         env::var(match p {
+            "voicekit" => "VOICEKIT_API_KEY",
+            "nvidia" => "NVIDIA_API_KEY",
             "openai" => "OPENAI_API_KEY",
             "soniox" => "SONIOX_API_KEY",
             "qwen" => "DASHSCOPE_API_KEY",
