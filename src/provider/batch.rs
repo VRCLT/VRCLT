@@ -100,10 +100,11 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
         if has_enough_audio && (silence_done || hard_limit) {
             let phrase = std::mem::take(&mut utterance);
             if let Err(error) = tx.try_send(phrase) {
-                let message = if error.is_full() {
-                    "Free pipeline is falling behind; utterance skipped to keep audio capture live"
-                } else {
-                    "Free pipeline worker stopped"
+                let message = match error {
+                    mpsc::error::TrySendError::Full(_) => {
+                        "Free pipeline is falling behind; utterance skipped to keep audio capture live"
+                    }
+                    mpsc::error::TrySendError::Closed(_) => "Free pipeline worker stopped",
                 };
                 *lane.issue.lock() = message.into();
             }
