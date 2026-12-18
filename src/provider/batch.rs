@@ -352,38 +352,56 @@ async fn process_utterance(
         if !requested_language.is_empty() && requested_language != "auto" {
             form = form.text("language", language_code(requested_language));
         }
-        let response = client
-            .post(format!("{VOICE_KIT}/v1/transcribe/sync"))
-            .header("X-Api-Key", voicekit_key)
-            .multipart(form)
-            .send()
-            .await
-            .context("Запрос распознавания Voice Kit не выполнен")?;
-        let transcription = json_response(response, "Распознавание Voice Kit").await?;
-        let original = first_string(&transcription, &["transcript", "text"])
-            .or_else(|| {
-                transcription["segments"].as_array().map(|segments| {
-                    segments.iter()
-                        .filter_map(|segment| segment["text"].as_str())
-                        .collect::<Vec<_>>()
-                        .join(" ")
+        let online = async {
+            let response = client
+                .post(format!("{VOICE_KIT}/v1/transcribe/sync"))
+                .header("X-Api-Key", voicekit_key)
+                .multipart(form)
+                .send()
+                .await
+                .context("Запрос распознавания Voice Kit не выполнен")?;
+            let transcription = json_response(response, "Распознавание Voice Kit").await?;
+            let original = first_string(&transcription, &["transcript", "text"])
+                .or_else(|| {
+                    transcription["segments"].as_array().map(|segments| {
+                        segments.iter()
+                            .filter_map(|segment| segment["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
                 })
-            })
-            .unwrap_or_default()
-            .trim()
-            .to_owned();
-        let source_language = first_string(
-            &transcription,
-            &["language", "language_code", "source_language", "detected_language"],
-        ).or_else(|| {
-            transcription["segments"].as_array().and_then(|segments| {
-                segments.iter().find_map(|segment| first_string(segment, &["language", "language_code"]))
-            })
-        }).or_else(|| {
-            let configured = cfg.s(Config::source_path(lane.inbound));
-            (!configured.is_empty()).then(|| configured.to_owned())
-        }).unwrap_or_else(|| "auto".into());
-        (original, source_language)
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            let source_language = first_string(
+                &transcription,
+                &["language", "language_code", "source_language", "detected_language"],
+            ).or_else(|| {
+                transcription["segments"].as_array().and_then(|segments| {
+                    segments.iter().find_map(|segment| first_string(segment, &["language", "language_code"]))
+                })
+            }).or_else(|| {
+                let configured = cfg.s(Config::source_path(lane.inbound));
+                (!configured.is_empty() && configured != "auto").then(|| configured.to_owned())
+            }).unwrap_or_else(|| "auto".into());
+            Ok::<_, anyhow::Error>((original, source_language))
+        }.await;
+        match online {
+            Ok(result) => result,
+            Err(primary) => {
+                if let Some(asr) = local_asr.clone() {
+                    let audio = pcm.to_vec();
+                    let fallback = tokio::task::spawn_blocking(move || asr.transcribe(&audio)).await?;
+                    if fallback.trim().is_empty() {
+                        return Err(anyhow!("Voice Kit failed ({primary:#}); Vosk fallback returned empty text"));
+                    }
+                    let source = if lane.inbound { "en" } else { "ru" };
+                    (fallback, source.to_owned())
+                } else {
+                    return Err(primary);
+                }
+            }
+        }
     };
 
     if original.is_empty() {
@@ -392,6 +410,14 @@ async fn process_utterance(
 
     let target_language = cfg.s(Config::target_path(lane.inbound));
     ensure!(!target_language.is_empty(), "Выберите язык перевода");
+
+    // If recognition confirms that the utterance is already in its destination
+    // language, discard it before translation and TTS (do not echo it back).
+    let source_code = language_code(&source_language);
+    let target_code = language_code(target_language);
+    if source_code != "auto" && !source_code.is_empty() && source_code == target_code {
+        return Ok(());
+    }
 
     let translated = translate(
         client,
