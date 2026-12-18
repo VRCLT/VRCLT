@@ -166,9 +166,9 @@ impl Studio {
             hotkeys: None,
         };
         app.discover(ctx);
-        if !first && !app.load_error && Self::validate(&app.cfg, app.lang, app.cable()).is_ok() {
-            app.start(ctx);
-        } else if !app.load_error {
+        // Translation is deliberately not auto-started on application launch.
+        // Keep the VR UI available; session activation is an explicit user action.
+        if !app.load_error {
             app.start_vr(ctx);
         }
         app
@@ -967,41 +967,15 @@ impl Studio {
                 self.device(ui, "/outbound/mic_device", true);
                 self.filter_form(ui, false);
                 self.device(ui, "/outbound/tts_device", false);
-                hint(ui,l.t("VB-Cable을 쓰면 여기는 CABLE Input, 대화 앱의 마이크는 CABLE Output으로 선택하세요.","For VB-Cable, select CABLE Input here and CABLE Output as the microphone in your chat app.","VB-Cable はここで CABLE Input、通話アプリのマイクで CABLE Output を選択します。","使用 VB-Cable 时，此处选择 CABLE Input，通话应用的麦克风选择 CABLE Output。"));
+                hint(ui, "Выход TTS можно направить на Voicemeeter Input или любое устройство. В голосовом приложении выбери соответствующий виртуальный микрофон.");
                 let mut volume = self.draft.voice_volume();
                 let mut monitor = self.draft.s("/outbound/monitor_device").to_owned();
-                ui.add_enabled_ui(self.cable() == Cable::Ready, |ui| {
-                    self.voice_controls(ui, &mut volume, &mut monitor)
-                });
+                self.voice_controls(ui, &mut volume, &mut monitor);
                 if volume != self.draft.voice_volume() {
                     self.draft.data["outbound"]["tts_gain"] = (f64::from(volume) / 100.).into();
                 }
                 self.draft.data["outbound"]["monitor_device"] = monitor.into();
-                if self.cable() == Cable::Missing {
-                    if ui
-                        .add_enabled(
-                            self.installer.is_none(),
-                            Button::new(l.t(
-                                "VB-Audio 공식 설치 프로그램 실행",
-                                "Run VB-Audio installer",
-                                "VB-Audio 公式セットアップを起動",
-                                "运行 VB-Audio 官方安装程序",
-                            )),
-                        )
-                        .clicked()
-                    {
-                        self.install_driver(ctx);
-                    }
-                    ui.hyperlink_to(
-                        l.t(
-                            "VB-Cable 설치 페이지 ↗",
-                            "Get VB-Cable ↗",
-                            "VB-Cable を入手 ↗",
-                            "获取 VB-Cable ↗",
-                        ),
-                        "https://vb-audio.com/Cable/",
-                    );
-                }
+                // External virtual cable installation is not part of VRCLT anymore.
             }
             if self.draft.b("/inbound/enabled") {
                 let p = self.draft.s("/inbound/process");
@@ -1028,14 +1002,12 @@ impl Studio {
             ),
             |ui| {
                 if self.draft.s("/app/mode") == "vrchat" {
-                    let cable = self.cable();
-                    if let Some(text) = send_mode_control(ui, l, cable, &self.draft) {
-                        if !text && cable != Cable::Ready {
-                            self.voice_help = true;
-                        } else {
-                            self.draft.data["outbound"]["text_only"] = text.into();
-                        }
-                    }
+                    self.check(
+                        ui,
+                        "/outbound/voice_output",
+                        l.t("번역 음성 출력", "Play translated voice", "翻訳音声を再生", "播放翻译语音"),
+                    );
+                    self.draft.data["outbound"]["text_only"] = false.into();
                     self.check(
                         ui,
                         "/outbound/chatbox",
@@ -1397,21 +1369,14 @@ impl Studio {
             }
 
         });
-        if !inbound && self.cfg.s("/app/mode") == "vrchat" {
-            if let Some(text) = send_mode_control(ui, l, self.cable(), &self.cfg) {
-                self.choose_text_mode(text, ctx);
-            }
-        } else if !inbound && self.cfg.b("/outbound/voice_output") && self.cable() != Cable::Ready {
-            if ui
-                .link(l.t(
-                    "번역 음성 사용 안내",
-                    "Voice mode setup",
-                    "音声モードの案内",
-                    "语音模式设置",
-                ))
-                .clicked()
-            {
-                self.voice_help = true;
+        if !inbound {
+            self.check(
+                ui,
+                "/outbound/voice_output",
+                l.t("번역 음성 출력", "Play translated voice", "翻訳音声を再生", "播放翻译语音"),
+            );
+            if self.cfg.b("/outbound/text_only") {
+                self.change_lane(0, "/outbound/text_only", false.into(), ctx);
             }
         }
 
@@ -1460,9 +1425,7 @@ impl Studio {
             let mut volume = self.volume();
             let mut monitor = self.cfg.s("/outbound/monitor_device").to_owned();
             let was = volume;
-            ui.add_enabled_ui(self.cable() == Cable::Ready, |ui| {
-                self.voice_controls(ui, &mut volume, &mut monitor)
-            });
+            self.voice_controls(ui, &mut volume, &mut monitor);
             if was != volume {
                 self.preview_volume(volume);
                 ctx.request_repaint_after(Duration::from_millis(220));
