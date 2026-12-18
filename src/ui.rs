@@ -892,7 +892,6 @@ impl Studio {
                     ui.selectable_value(&mut value, "en".into(), "Английский");
                 });
         });
-        self.draft.data.pointer_mut(path).unwrap_or_else(|| panic!("Missing config field {path}"));
         *self.draft.data.pointer_mut(path).unwrap() = value.into();
     }
 
