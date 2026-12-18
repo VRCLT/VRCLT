@@ -494,7 +494,7 @@ impl Layout {
             );
             self.center(
                 r(x + 9, y + 2, 198, 61),
-                lang_name(code),
+                lang_name_for(code, l),
                 29,
                 true,
                 if sel { SKY } else { TEXT },
