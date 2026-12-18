@@ -273,7 +273,7 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
                     worker_lane.finish();
                 }
                 Err(error) => {
-                    let detail = error.to_string();
+                    let detail = format!("{error:#}");
                     *worker_lane.issue.lock() = detail.chars().take(240).collect();
                     worker_lane.finish();
                 }
