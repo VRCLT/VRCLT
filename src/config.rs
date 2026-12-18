@@ -248,13 +248,12 @@ impl Config {
         false
     }
     pub fn rhvoice_tts_supports(language: &str) -> bool {
+        let normalized = language.trim().to_ascii_lowercase().replace('_', "-");
+        if normalized == "pt-pt" {
+            return false;
+        }
         matches!(
-            language
-                .trim()
-                .to_ascii_lowercase()
-                .split(['-', '_'])
-                .next()
-                .unwrap_or(""),
+            normalized.split('-').next().unwrap_or(""),
             "ru" | "en" | "pt" | "uk" | "pl" | "ka" | "tt" | "ky" | "eo" | "mk" | "sq"
         )
     }
