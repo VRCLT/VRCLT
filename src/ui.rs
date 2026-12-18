@@ -303,10 +303,10 @@ impl Studio {
             voicekit_required |= c.s("/stt/provider") != "vosk"
                 || (speaks && c.s("/tts/provider") == "voicekit");
             gigachat_required |= c.s("/translation/provider") == "gigachat";
-            if c.s("/stt/provider") == "vosk" {
+            if c.s("/stt/provider") == "vosk" || c.s("/translation/provider") == "argos" {
                 let source = c.s(Config::source_path(inbound));
                 if !matches!(source, "ru" | "en") {
-                    return Err((1, "Vosk поддерживает только русский и английский. Укажи исходный язык.".into()));
+                    return Err((1, "Для Vosk и Argos укажи исходный язык: русский или английский.".into()));
                 }
             }
             if speaks
@@ -829,19 +829,25 @@ impl Studio {
                 });
         });
         self.draft.data["stt"]["provider"] = stt.clone().into();
-        if stt == "voicekit" {
+        if stt == "voicekit" && self.draft.s("/translation/provider") != "argos" {
             self.draft.data["outbound"]["source_language"] = "".into();
             self.draft.data["inbound"]["source_language"] = "".into();
             hint(ui, "Бесплатно: 150 минут распознавания в месяц. Язык определяется автоматически.");
         }
-        if stt == "vosk" {
+        let local_source_required =
+            stt == "vosk" || self.draft.s("/translation/provider") == "argos";
+        if local_source_required {
             if self.draft.s("/outbound/source_language").is_empty() {
                 self.draft.data["outbound"]["source_language"] = "ru".into();
             }
             if self.draft.s("/inbound/source_language").is_empty() {
                 self.draft.data["inbound"]["source_language"] = "en".into();
             }
-            hint(ui, "Локально. Модель RU/EN скачивается один раз (40–45 МБ); около 300 МБ ОЗУ на язык.");
+            if stt == "vosk" {
+                hint(ui, "Локально. Модель RU/EN: 40–45 МБ на диске, около 300 МБ ОЗУ на язык.");
+            } else {
+                hint(ui, "Argos требует исходный язык. Для автоматического определения выбери GigaChat или MyMemory.");
+            }
             ui.horizontal(|ui| {
                 self.source_language(ui, "/outbound/source_language", "Моя речь");
                 self.source_language(ui, "/inbound/source_language", "Речь других");
