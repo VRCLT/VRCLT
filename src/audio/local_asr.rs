@@ -2,12 +2,14 @@
 use anyhow::{Context, Result, bail, ensure};
 use libloading::Library;
 use serde_json::Value;
+use parking_lot::Mutex;
 use std::{
+    collections::HashMap,
     ffi::{CStr, CString, c_char, c_int, c_void},
     fs,
     io::Read,
     path::{Path, PathBuf},
-    sync::OnceLock,
+    sync::{Arc, OnceLock, Weak},
     time::Duration,
 };
 use tokio::sync::Mutex as AsyncMutex;
@@ -36,7 +38,7 @@ struct Api {
     model: *mut c_void,
 }
 
-// The Vosk model is accessed only through the per-session mutex in the provider.
+// All access to the shared Vosk model is serialized by its cache mutex.
 unsafe impl Send for Api {}
 
 impl Drop for Api {
@@ -45,11 +47,12 @@ impl Drop for Api {
     }
 }
 
-pub struct LocalAsr {
-    api: Api,
-}
+type SharedApi = Arc<Mutex<Api>>;
+static MODEL_CACHE: OnceLock<Mutex<HashMap<String, Weak<Mutex<Api>>>>> = OnceLock::new();
 
-unsafe impl Send for LocalAsr {}
+pub struct LocalAsr {
+    api: SharedApi,
+}
 
 impl LocalAsr {
     pub async fn install(language: &str) -> Result<PathBuf> {
@@ -99,65 +102,74 @@ impl LocalAsr {
         let runtime = root.join("runtime");
         ensure!(model.join("am").is_dir(), "Не найдена модель Vosk: {}", model.display());
         let dll = find_file(&runtime, "libvosk.dll")?
-            .context("Не найден libvosk.dll. Выберите локальный STT ещё раз для установки.")?;
+            .context("Не найден libvosk.dll. Выбери локальный STT ещё раз для установки.")?;
         let dll_dir = dll.parent().context("У Vosk DLL нет каталога")?;
         add_dll_directory(dll_dir)?;
+
+        let cache_key = model.to_string_lossy().into_owned();
+        let cache = MODEL_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        let mut models = cache.lock();
+        if let Some(api) = models.get(&cache_key).and_then(Weak::upgrade) {
+            return Ok(Self { api });
+        }
 
         let model_path = CString::new(model.to_string_lossy().as_bytes())
             .context("Путь к модели содержит недопустимый нулевой байт")?;
 
-        unsafe {
+        let api = unsafe {
             let library = Library::new(&dll).context("Не удалось загрузить libvosk.dll")?;
             let model_new: ModelNew = *library
-                .get::<ModelNew>(b"vosk_model_new\0")
+                .get::<ModelNew>(b"vosk_model_new\\0")
                 .context("В libvosk.dll нет vosk_model_new")?;
             let model_free: ModelFree = *library
-                .get::<ModelFree>(b"vosk_model_free\0")
+                .get::<ModelFree>(b"vosk_model_free\\0")
                 .context("В libvosk.dll нет vosk_model_free")?;
             let recognizer_new: RecognizerNew = *library
-                .get::<RecognizerNew>(b"vosk_recognizer_new\0")
+                .get::<RecognizerNew>(b"vosk_recognizer_new\\0")
                 .context("В libvosk.dll нет vosk_recognizer_new")?;
             let recognizer_free: RecognizerFree = *library
-                .get::<RecognizerFree>(b"vosk_recognizer_free\0")
+                .get::<RecognizerFree>(b"vosk_recognizer_free\\0")
                 .context("В libvosk.dll нет vosk_recognizer_free")?;
             let accept_waveform: AcceptWaveform = *library
-                .get::<AcceptWaveform>(b"vosk_recognizer_accept_waveform\0")
+                .get::<AcceptWaveform>(b"vosk_recognizer_accept_waveform\\0")
                 .context("В libvosk.dll нет vosk_recognizer_accept_waveform")?;
             let final_result: FinalResult = *library
-                .get::<FinalResult>(b"vosk_recognizer_final_result\0")
+                .get::<FinalResult>(b"vosk_recognizer_final_result\\0")
                 .context("В libvosk.dll нет vosk_recognizer_final_result")?;
 
             let model_ptr = model_new(model_path.as_ptr());
             ensure!(!model_ptr.is_null(), "Vosk не смог загрузить локальную модель");
 
-            Ok(Self {
-                api: Api {
-                    _library: library,
-                    model_free,
-                    recognizer_new,
-                    recognizer_free,
-                    accept_waveform,
-                    final_result,
-                    model: model_ptr,
-                },
-            })
-        }
+            Arc::new(Mutex::new(Api {
+                _library: library,
+                model_free,
+                recognizer_new,
+                recognizer_free,
+                accept_waveform,
+                final_result,
+                model: model_ptr,
+            }))
+        };
+
+        models.insert(cache_key, Arc::downgrade(&api));
+        Ok(Self { api })
     }
 
-    pub fn transcribe(&mut self, pcm: &[u8]) -> Result<String> {
+    pub fn transcribe(&self, pcm: &[u8]) -> Result<String> {
         ensure!(!pcm.is_empty(), "Для распознавания не получено аудио");
         ensure!(pcm.len() <= c_int::MAX as usize, "Слишком длинная аудиофраза");
 
+        let api = self.api.lock();
         unsafe {
-            let recognizer = (self.api.recognizer_new)(self.api.model, 16_000.0);
+            let recognizer = (api.recognizer_new)(api.model, 16_000.0);
             ensure!(!recognizer.is_null(), "Vosk не смог создать распознаватель");
 
-            let accepted = (self.api.accept_waveform)(
+            let accepted = (api.accept_waveform)(
                 recognizer,
                 pcm.as_ptr().cast::<c_char>(),
                 pcm.len() as c_int,
             );
-            let json_ptr = (self.api.final_result)(recognizer);
+            let json_ptr = (api.final_result)(recognizer);
             let result = if json_ptr.is_null() {
                 Err(anyhow::anyhow!("Vosk вернул пустой результат"))
             } else {
@@ -165,13 +177,9 @@ impl LocalAsr {
                 let value: Value = serde_json::from_str(&json)
                     .context("Vosk вернул некорректный JSON")?;
                 let text = value["text"].as_str().unwrap_or("").trim().to_owned();
-                if text.is_empty() {
-                    Ok(String::new())
-                } else {
-                    Ok(text)
-                }
+                Ok(text)
             };
-            (self.api.recognizer_free)(recognizer);
+            (api.recognizer_free)(recognizer);
             let _ = accepted;
             result
         }
