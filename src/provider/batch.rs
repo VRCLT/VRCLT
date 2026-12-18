@@ -402,7 +402,7 @@ async fn process_utterance(
             Err(primary) => {
                 if let Some(asr) = local_asr.clone() {
                     let audio = pcm.to_vec();
-                    let fallback = tokio::task::spawn_blocking(move || asr.transcribe(&audio)).await?;
+                    let fallback = tokio::task::spawn_blocking(move || asr.transcribe(&audio)).await??;
                     if fallback.trim().is_empty() {
                         return Err(anyhow!("Voice Kit failed ({primary:#}); Vosk fallback returned empty text"));
                     }
