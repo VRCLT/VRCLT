@@ -842,22 +842,21 @@ impl Studio {
         }
         let local_source_required =
             stt == "vosk" || self.draft.s("/translation/provider") == "argos";
+        // Microphone source is invariant: Russian. Only incoming local ASR needs
+        // a selectable language (English is the default fallback).
+        self.draft.data["outbound"]["source_language"] = "ru".into();
         if local_source_required {
-            if self.draft.s("/outbound/source_language").is_empty() {
-                self.draft.data["outbound"]["source_language"] = "ru".into();
-            }
-            if self.draft.s("/inbound/source_language").is_empty() {
+            if self.draft.s("/inbound/source_language").is_empty()
+                || self.draft.s("/inbound/source_language") == "auto"
+            {
                 self.draft.data["inbound"]["source_language"] = "en".into();
             }
             if stt == "vosk" {
                 hint(ui, "Локально. Модель RU/EN: 40–45 МБ на диске, около 300 МБ ОЗУ на язык.");
             } else {
-                hint(ui, "Argos требует исходный язык. Для автоматического определения выбери GigaChat или MyMemory.");
+                hint(ui, "Argos требует исходный язык. Для речи игроков исходный язык по умолчанию — английский.");
             }
-            ui.horizontal(|ui| {
-                self.source_language(ui, "/outbound/source_language", "Моя речь");
-                self.source_language(ui, "/inbound/source_language", "Речь других");
-            });
+            self.source_language(ui, "/inbound/source_language", "Речь игроков");
         }
 
         ui.add_space(6.);
@@ -1342,22 +1341,27 @@ impl Studio {
                     .size(13.)
                     .color(MUTE),
             );
-            ComboBox::from_id_salt(p)
-                .width(ui.available_width().min(240.))
-                .selected_text(named(lang_name_for(&current, l)))
-                .show_ui(ui, |ui| {
-                    for code in ["ko", "en", "ja", "zh-Hans", "zh-Hant"] {
-                        ui.selectable_value(&mut current, code.into(), named(lang_name_for(code, l)));
-                    }
-                    ui.separator();
-                    for &(code, _) in LANGUAGES {
-                        if crate::provider::supports_target(self.cfg.engine(inbound), code)
-                            && !["ko", "en", "ja", "zh-Hans", "zh-Hant"].contains(&code)
-                        {
+            if inbound {
+                current = "ru".to_owned();
+                ui.label(named(lang_name_for("ru", l)));
+            } else {
+                ComboBox::from_id_salt(p)
+                    .width(ui.available_width().min(240.))
+                    .selected_text(named(lang_name_for(&current, l)))
+                    .show_ui(ui, |ui| {
+                        for code in ["ko", "en", "ja", "zh-Hans", "zh-Hant"] {
                             ui.selectable_value(&mut current, code.into(), named(lang_name_for(code, l)));
                         }
-                    }
-                });
+                        ui.separator();
+                        for &(code, _) in LANGUAGES {
+                            if crate::provider::supports_target(self.cfg.engine(inbound), code)
+                                && !["ko", "en", "ja", "zh-Hans", "zh-Hant"].contains(&code)
+                            {
+                                ui.selectable_value(&mut current, code.into(), named(lang_name_for(code, l)));
+                            }
+                        }
+                    });
+            }
         });
         if current != self.cfg.s(p) {
             self.change_lane(i, p, current.into(), ctx);
