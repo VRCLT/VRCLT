@@ -84,7 +84,7 @@ inbound:                  # others' voices -> me (subtitles)
   enabled: true
   target_language: ru
   source_language: auto        # автоопределение; локальный Vosk fallback использует en
-  languages: [ko, en, ja] # wrist menu cycles subtitle language through these
+  languages: [ru]        # incoming speech always translates to Russian
   process: VRChat.exe
   allow_system_audio: false  # per-process capture needs Windows 11 (build 20348+);
                              # true = fall back to capturing ALL desktop audio there
