@@ -488,7 +488,7 @@ mod tests {
                             source: "원문 ".repeat(40),
                             text: "Translation ".repeat(24),
                         },
-                        Lang::Ko,
+                        Lang::Ru,
                         true,
                         false,
                         n % 2 == 0,
@@ -508,7 +508,7 @@ mod tests {
                         ScrollArea::vertical().show(ui, |ui| {
                             ui.add_space(200.);
                             let top = ui.next_widget_position().y;
-                            history(ui, &entries[..count], Lang::Ko, true, 17.);
+                            history(ui, &entries[..count], Lang::Ru, true, 17.);
                             heights.push(ui.min_rect().bottom() - top);
                         });
                     });
@@ -583,7 +583,7 @@ mod tests {
     fn overlay_displays_source_only_and_expires_stale_fragments() {
         let lane = Lane::new(true, 16000, true, Context::default(), None);
         lane.fragment(true, "안녕하세요", "2");
-        let recent = |sec| captions::recent(&lane, Lang::Ko, 3, sec, false);
+        let recent = |sec| captions::recent(&lane, Lang::Ru, 3, sec, false);
         assert_eq!(recent(7.)[0].body, "안녕하세요");
         lane.captions.lock().pending[0].body_changed = Instant::now() - Duration::from_secs(8);
         assert!(recent(7.).is_empty());
