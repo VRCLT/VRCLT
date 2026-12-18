@@ -515,7 +515,14 @@ async fn translate_local_argos_fallback(
         Some(worker) => worker,
         None => tokio::task::spawn_blocking(shared_argos_worker).await??,
     };
-    translate_argos(Some(worker), text, source, target).await
+    // "auto" is only used for incoming cloud-detected speech. The local backup
+    // uses the configured default source language (English) for Argos RU/EN pairs.
+    let local_source = if source.trim().eq_ignore_ascii_case("auto") {
+        "en"
+    } else {
+        source
+    };
+    translate_argos(Some(worker), text, local_source, target).await
 }
 
 async fn translate_gigachat(
