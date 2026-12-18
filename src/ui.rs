@@ -83,9 +83,6 @@ impl Studio {
             .map(|e| format!("{}  ({})", e, path.display()))
             .unwrap_or_default();
         let mut cfg = config.unwrap_or_default();
-        if !path.exists() && cfg.key("voicekit").is_empty() {
-            cfg.data["provider"] = "voicekit".into();
-        }
         if let Some(mode) = profile {
             cfg.profile(&mode);
         }
