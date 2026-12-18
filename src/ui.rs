@@ -286,16 +286,27 @@ impl Studio {
                 .into(),
             ));
         }
-        for i in [false, true] {
-            if c.translation_active(i) && c.key("voicekit").is_empty() {
+        let mut nvidia_required = false;
+        for inbound in [false, true] {
+            if !c.translation_active(inbound) {
+                continue;
+            }
+            if c.key("voicekit").is_empty() {
                 return Err((1, format!("{}  —  {}", "Voice Kit", l.key_needed())));
             }
+            nvidia_required |= c.s("/translation/provider") != "mymemory";
+            let speaks = if inbound {
+                c.b("/inbound/play_audio")
+            } else {
+                !c.b("/outbound/text_only") && c.b("/outbound/voice_output")
+            };
+            nvidia_required |= speaks && c.needs_nvidia_tts(inbound);
         }
-        if (c.translation_active(false) || c.translation_active(true))
-            && c.s("/translation/provider") != "mymemory"
-            && c.key("nvidia").is_empty()
-        {
-            return Err((1, format!("{}  —  {}", "NVIDIA NIM", l.key_needed())));
+        if nvidia_required && c.key("nvidia").is_empty() {
+            return Err((
+                1,
+                format!("{}  —  {}", "NVIDIA NIM / Magpie TTS", l.key_needed()),
+            ));
         }
         Ok(())
     }
@@ -892,10 +903,55 @@ impl Studio {
             },
         );
 
+        let tts_provider = self.draft.s("/tts/provider").to_owned();
+        let magpie_tts_needed = [false, true].into_iter().any(|inbound| {
+            let speaks = if inbound {
+                self.draft.b("/inbound/play_audio")
+            } else {
+                !self.draft.b("/outbound/text_only")
+                    && self.draft.b("/outbound/voice_output")
+            };
+            self.draft.translation_active(inbound)
+                && speaks
+                && self.draft.needs_nvidia_tts(inbound)
+        });
         ui.collapsing(
-            l.t("Параметры голоса и терминов", "Voice and glossary", "音声と用語集", "语音和术语表"),
+            l.t("Параметры голоса и терминов", "Voice, TTS and glossary", "音声と TTS と用語集", "语音、TTS 和术语表"),
             |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(l.t("Синтез речи", "Speech synthesis", "音声合成", "语音合成"));
+                    let mut selected = tts_provider.clone();
+                    ComboBox::from_id_salt("tts-provider")
+                        .selected_text(match selected.as_str() {
+                            "voicekit" => "Voice Kit only",
+                            "nvidia_magpie" => "NVIDIA Magpie only",
+                            _ => "Auto (Voice Kit + Magpie)",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut selected, "auto".into(), "Auto (recommended)");
+                            ui.selectable_value(&mut selected, "voicekit".into(), "Voice Kit only");
+                            ui.selectable_value(&mut selected, "nvidia_magpie".into(), "NVIDIA Magpie only");
+                        });
+                    self.draft.data["tts"]["provider"] = selected.into();
+                });
+                hint(ui, l.t(
+                    "Auto: Voice Kit для русского и ещё 8 языков; NVIDIA Magpie — для дополнительных языков (vi/hi/ar/pt и др.), если твой NVIDIA endpoint имеет доступ к модели.",
+                    "Auto: Voice Kit for Russian and eight other languages; NVIDIA Magpie for additional languages (vi/hi/ar/pt, etc.) when your NVIDIA endpoint has model access.",
+                    "自動: ロシア語など 9 言語は Voice Kit、その他の追加言語は NVIDIA endpoint がモデルにアクセスできる場合 Magpie を使用します。",
+                    "自动：俄语等 9 种语言使用 Voice Kit；其他语言（vi/hi/ar/pt 等）在 NVIDIA endpoint 可访问模型时使用 Magpie。",
+                ));
                 self.edit(ui, "/voicekit/voice", "Voice Kit voice ID (for example preset_anna)");
+                self.edit(ui, "/nvidia/tts_voice", "NVIDIA Magpie voice ID (optional; leave blank for model default)");
+                self.edit(ui, "/nvidia/tts_base_url", "NVIDIA Magpie endpoint URL (blank = hosted NVIDIA endpoint)");
+                if magpie_tts_needed && self.draft.s("/translation/provider") == "mymemory" {
+                    self.key_editor(ui, "nvidia");
+                }
+                hint(ui, l.t(
+                    "Magpie не поддерживает русский. Для русского оставь Auto или Voice Kit. Бесплатность и доступность hosted Magpie зависят от NVIDIA-аккаунта и квот; это не гарантированный безлимитный сервис.",
+                    "Magpie does not support Russian. Keep Auto or Voice Kit for Russian. Hosted Magpie availability and free quota depend on your NVIDIA account; it is not guaranteed to be unlimited or free.",
+                    "Magpie はロシア語に対応していません。ロシア語には Auto または Voice Kit を使用してください。Hosted Magpie の利用可否と無料枠は NVIDIA アカウントに依存します。",
+                    "Magpie 不支持俄语。俄语请使用 Auto 或 Voice Kit。Hosted Magpie 的可用性和免费额度取决于 NVIDIA 账户，不保证无限或免费。",
+                ));
                 self.edit(
                     ui,
                     "/outbound/source_language",
