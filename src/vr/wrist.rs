@@ -793,7 +793,7 @@ mod tests {
         let list = available(&v, true);
         assert!(
             list.iter()
-                .all(|code| crate::provider::supports_target("openai", code))
+                .all(|code| crate::provider::supports_target("voicekit", code))
         );
         let picker = Layout::build(&menu, &v, Lang::Ko);
         let cmd = picker
