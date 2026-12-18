@@ -38,7 +38,7 @@ pub struct Scripts {
 }
 impl Scripts {
     pub fn of(cfg: &crate::config::Config, lang: crate::labels::Lang) -> Self {
-        let chinese_ui = lang == crate::labels::Lang::Zh;
+        let chinese_ui = false;
         let target = |path| {
             let code = cfg.s(path);
             code.starts_with("zh") || code == "yue"
@@ -412,10 +412,10 @@ pub fn engines(
         pos2(x, rect.bottom() - 12.),
         Align2::LEFT_BOTTOM,
         l.t(
-            "무료 REST STT/TTS · NVIDIA NIM 또는 MyMemory 번역",
-            "Free REST speech-to-text / text-to-speech · NVIDIA NIM or MyMemory translation",
-            "無料 REST STT/TTS · NVIDIA NIM または MyMemory 翻訳",
-            "免费 REST 语音识别/合成 · NVIDIA NIM 或 MyMemory 翻译",
+            "무료 REST STT/TTS · GigaChat 또는 MyMemory 번역",
+            "Free REST speech-to-text / text-to-speech · GigaChat or MyMemory translation",
+            "無料 REST STT/TTS · GigaChat または MyMemory 翻訳",
+            "免费 REST 语音识别/合成 · GigaChat 或 MyMemory 翻译",
         ),
         FontId::proportional(14.),
         MUTE,
@@ -588,11 +588,11 @@ mod tests {
         let mut cfg = Config::default();
         cfg.data["outbound"]["target_language"] = "ja".into();
         cfg.data["inbound"]["target_language"] = "ko".into();
-        assert_eq!(Scripts::of(&cfg, Lang::Ko), Scripts::default());
-        assert_eq!(Scripts::of(&cfg, Lang::Zh), CHINESE_UI);
+        assert_eq!(Scripts::of(&cfg, Lang::Ru), Scripts::default());
+        assert_eq!(Scripts::of(&cfg, Lang::En), Scripts::default());
         for code in ["zh-Hans", "zh-Hant", "yue"] {
             cfg.data["inbound"]["target_language"] = code.into();
-            assert_eq!(Scripts::of(&cfg, Lang::Ja), CHINESE_TEXT, "{code}");
+            assert_eq!(Scripts::of(&cfg, Lang::Ru), CHINESE_TEXT, "{code}");
         }
     }
 
