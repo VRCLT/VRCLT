@@ -302,6 +302,16 @@ mod tests {
     }
 
     #[test]
+    fn routes_tts_by_supported_language() {
+        assert!(Config::voicekit_tts_supports("ru"));
+        assert!(Config::voicekit_tts_supports("ja-JP"));
+        assert!(!Config::voicekit_tts_supports("vi"));
+        assert_eq!(Config::nvidia_magpie_locale("vi"), Some("vi-VN"));
+        assert_eq!(Config::nvidia_magpie_locale("pt-BR"), Some("pt-BR"));
+        assert_eq!(Config::nvidia_magpie_locale("ru"), None);
+    }
+
+    #[test]
     fn keeps_voicekit_settings_and_translator_selection() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.yml");
