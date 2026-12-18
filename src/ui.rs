@@ -816,6 +816,9 @@ impl Studio {
                 });
         });
         self.draft.data["stt"]["provider"] = stt.clone().into();
+        if stt == "voicekit" {
+            hint(ui, "Бесплатно: 150 минут распознавания в месяц. Фразы отправляются после паузы.");
+        }
         if stt == "vosk" {
             hint(ui, "Локально, без отправки аудио. Модель RU/EN скачивается один раз (~45 МБ), затем занимает около 300 МБ ОЗУ.");
             ui.horizontal(|ui| {
@@ -846,7 +849,7 @@ impl Studio {
         match translator.as_str() {
             "gigachat" => {
                 self.key_editor(ui, "gigachat");
-                hint(ui, "Freemium для физических лиц. Ключ выдаётся в кабинете GigaChat API.");
+                hint(ui, "Freemium: до 50 млн токенов в год для Ultra, один запрос одновременно. Только личное использование.");
             }
             "gigachat_fallback" => {
                 self.key_editor(ui, "gigachat");
@@ -870,7 +873,7 @@ impl Studio {
         });
         self.draft.data["tts"]["provider"] = tts.clone().into();
         if tts == "voicekit" {
-            hint(ui, "Для озвучки используется тот же ключ Voice Kit.");
+            hint(ui, "Бесплатно: 5 000 символов синтеза в месяц. Используется тот же ключ Voice Kit.");
         } else {
             hint(ui, "Нужен установленный голос RHVoice в Windows SAPI. Интернет не нужен.");
         }
