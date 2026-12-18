@@ -46,6 +46,7 @@ impl Lang {
 fn russian(en: &str) -> Option<&'static str> {
     Some(match en {
         "Another app" => "Другое приложение",
+        "API keys" => "Ключи API",
         "App" => "Приложение",
         "Application" => "Приложение",
         "Apply changes" => "Применить",
@@ -106,6 +107,7 @@ fn russian(en: &str) -> Option<&'static str> {
         "For VB-Cable, select CABLE Input here and CABLE Output as the microphone in your chat app." => "Для VB-CABLE выберите здесь CABLE Input, а в игре — CABLE Output как микрофон.",
         "Found" => "Найдено",
         "Free REST speech-to-text / text-to-speech · GigaChat or MyMemory translation" => "Бесплатные STT/TTS · перевод через GigaChat или MyMemory",
+        "Key required" => "Нужен ключ",
         "Me" => "Я",
         "Speaker" => "Говорящий",
         "Get VB-Cable ↗" => "Скачать VB-CABLE ↗",
