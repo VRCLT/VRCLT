@@ -5,28 +5,72 @@ use crate::{
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use reqwest::{Client, multipart};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
-    sync::Arc,
-    time::{Duration, Instant},
+    fs,
+    path::PathBuf,
+    process::Command,
+    sync::{Arc, LazyLock, atomic::{AtomicU64, Ordering}},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::mpsc;
 
 const VOICE_KIT: &str = "https://ttsapi.ru";
 const MYMEMORY: &str = "https://api.mymemory.translated.net/get";
-const NVIDIA: &str = "https://integrate.api.nvidia.com/v1/chat/completions";
-const NVIDIA_MAGPIE_TTS: &str = "https://877104f7-e885-42b9-8de8-f6e4c6303969.invocation.api.nvcf.nvidia.com/v1/audio/synthesize";
+const GIGACHAT_OAUTH: &str = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth";
+const GIGACHAT_API: &str = "https://api.giga.chat/v1/chat/completions";
+static GIGACHAT_TOKEN: LazyLock<tokio::sync::Mutex<Option<(String, Instant)>>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(None));
+static REQUEST_ID: AtomicU64 = AtomicU64::new(0);
 const SAMPLE_RATE: u32 = 16_000;
 const OUTPUT_RATE: u32 = 24_000;
 const MAX_UTTERANCE_SECONDS: usize = 20;
 const END_SILENCE: Duration = Duration::from_millis(300);
 
 pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
+    let stt_provider = cfg.s("/stt/provider");
+    let tts_provider = cfg.s("/tts/provider");
+    let needs_voicekit = stt_provider != "vosk" || (speak && tts_provider == "voicekit");
     let key = cfg.key("voicekit");
-    if key.is_empty() {
-        *lane.issue.lock() = "Voice Kit API key is missing".into();
+    if needs_voicekit && key.is_empty() {
+        *lane.issue.lock() = "Не заполнен ключ Voice Kit".into();
         lane.phase(Phase::Stopped);
         return;
     }
+
+    let local_asr = if stt_provider == "vosk" {
+        let language = cfg.s(Config::source_path(lane.inbound)).to_owned();
+        if language.is_empty() || language == "auto" {
+            *lane.issue.lock() = "Для Vosk укажи исходный язык: русский или английский".into();
+            lane.phase(Phase::Stopped);
+            return;
+        }
+        lane.phase(Phase::Connecting);
+        match crate::audio::local_asr::LocalAsr::install(&language).await {
+            Ok(_) => match tokio::task::spawn_blocking(move || {
+                crate::audio::local_asr::LocalAsr::open(&language)
+            }).await {
+                Ok(Ok(asr)) => Some(Arc::new(parking_lot::Mutex::new(asr))),
+                Ok(Err(error)) => {
+                    *lane.issue.lock() = format!("Vosk: {error:#}");
+                    lane.phase(Phase::Stopped);
+                    return;
+                }
+                Err(error) => {
+                    *lane.issue.lock() = format!("Vosk: {error}");
+                    lane.phase(Phase::Stopped);
+                    return;
+                }
+            },
+            Err(error) => {
+                *lane.issue.lock() = format!("Не удалось установить Vosk: {error:#}");
+                lane.phase(Phase::Stopped);
+                return;
+            }
+        }
+    } else {
+        None
+    };
 
     let client = match Client::builder()
         .connect_timeout(Duration::from_secs(8))
@@ -45,6 +89,7 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
     let worker_cfg = cfg.clone();
     let worker_lane = lane.clone();
     let worker_client = client.clone();
+    let worker_asr = local_asr.clone();
     // A JoinSet owns the phrase worker. If the route is stopped and this future is
     // aborted, dropping the set also aborts any in-flight HTTP request.
     let mut workers = tokio::task::JoinSet::new();
@@ -61,6 +106,7 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
                 &key,
                 &pcm,
                 speak,
+                worker_asr.clone(),
             )
             .await
             {
@@ -130,99 +176,74 @@ async fn process_utterance(
     voicekit_key: &str,
     pcm: &[u8],
     speak: bool,
+    local_asr: Option<Arc<parking_lot::Mutex<crate::audio::local_asr::LocalAsr>>>,
 ) -> Result<()> {
-    let wav = pcm16_wav(pcm, SAMPLE_RATE);
-    let part = multipart::Part::bytes(wav)
-        .file_name("utterance.wav")
-        .mime_str("audio/wav")?;
-    let mut form = multipart::Form::new().part("audio", part);
-    let requested_language = cfg.s(if lane.inbound {
-        "/inbound/source_language"
+    let (original, source_language) = if cfg.s("/stt/provider") == "vosk" {
+        let asr = local_asr.context("Локальная модель Vosk не загружена")?;
+        let audio = pcm.to_vec();
+        let (text, source) = tokio::task::spawn_blocking(move || {
+            let text = asr.lock().transcribe(&audio)?;
+            Ok::<_, anyhow::Error>(text)
+        }).await??;
+        (text, cfg.s(Config::source_path(lane.inbound)).to_owned())
     } else {
-        "/outbound/source_language"
-    });
-    if !requested_language.is_empty() {
-        form = form.text("language", language_code(requested_language));
-    }
-    if !lane.inbound {
-        let keyterms = cfg
-            .s("/outbound/glossary")
-            .lines()
-            .filter_map(|line| line.split_once('='))
-            .map(|(source, _)| source.trim())
-            .filter(|source| !source.is_empty())
-            .take(64)
-            .collect::<Vec<_>>()
-            .join(",");
-        if !keyterms.is_empty() {
-            form = form.text("keyterms", keyterms);
+        let wav = pcm16_wav(pcm, SAMPLE_RATE);
+        let part = multipart::Part::bytes(wav)
+            .file_name("utterance.wav")
+            .mime_str("audio/wav")?;
+        let mut form = multipart::Form::new().part("audio", part);
+        let requested_language = cfg.s(Config::source_path(lane.inbound));
+        if !requested_language.is_empty() && requested_language != "auto" {
+            form = form.text("language", language_code(requested_language));
         }
-    }
-
-    let response = client
-        .post(format!("{VOICE_KIT}/v1/transcribe/sync"))
-        .header("X-Api-Key", voicekit_key)
-        .multipart(form)
-        .send()
-        .await
-        .context("Voice Kit transcription request failed")?;
-    let transcription = json_response(response, "Voice Kit transcription").await?;
-    let original = first_string(&transcription, &["transcript", "text"])
-        .or_else(|| {
-            transcription["segments"].as_array().map(|segments| {
-                segments
-                    .iter()
-                    .filter_map(|segment| segment["text"].as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ")
+        let response = client
+            .post(format!("{VOICE_KIT}/v1/transcribe/sync"))
+            .header("X-Api-Key", voicekit_key)
+            .multipart(form)
+            .send()
+            .await
+            .context("Запрос распознавания Voice Kit не выполнен")?;
+        let transcription = json_response(response, "Voice Kit STT").await?;
+        let original = first_string(&transcription, &["transcript", "text"])
+            .or_else(|| {
+                transcription["segments"].as_array().map(|segments| {
+                    segments.iter()
+                        .filter_map(|segment| segment["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
             })
-        })
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        let source_language = first_string(
+            &transcription,
+            &["language", "language_code", "source_language", "detected_language"],
+        ).or_else(|| {
+            transcription["segments"].as_array().and_then(|segments| {
+                segments.iter().find_map(|segment| first_string(segment, &["language", "language_code"]))
+            })
+        }).or_else(|| {
+            let configured = cfg.s(Config::source_path(lane.inbound));
+            (!configured.is_empty()).then(|| configured.to_owned())
+        }).unwrap_or_else(|| "auto".into());
+        (original, source_language)
+    };
+
     if original.is_empty() {
         return Ok(());
     }
 
-    let source_language = first_string(
-        &transcription,
-        &["language", "language_code", "source_language", "detected_language"],
-    )
-    .or_else(|| {
-        transcription["segments"]
-            .as_array()
-            .and_then(|segments| segments.iter().find_map(|segment| {
-                first_string(segment, &["language", "language_code"])
-            }))
-    })
-    .or_else(|| {
-        let configured = cfg.s(if lane.inbound {
-            "/inbound/source_language"
-        } else {
-            "/outbound/source_language"
-        });
-        (!configured.is_empty()).then(|| configured.to_owned())
-    })
-    .unwrap_or_else(|| "auto".into());
-
     let target_language = cfg.s(Config::target_path(lane.inbound));
     ensure!(!target_language.is_empty(), "Choose a target language");
 
-    let glossary = if lane.inbound {
-        ""
-    } else {
-        cfg.s("/outbound/glossary")
-    };
     let translated = translate(
         client,
         cfg,
-        voicekit_key,
         &original,
         &source_language,
         target_language,
-        glossary,
-    )
-    .await?;
+    ).await?;
     ensure!(!translated.trim().is_empty(), "Translation service returned an empty result");
 
     lane.language_fragment(true, &original, "", &source_language);
@@ -247,131 +268,150 @@ async fn process_utterance(
 async fn translate(
     client: &Client,
     cfg: &Config,
-    voicekit_key: &str,
     text: &str,
     source: &str,
     target: &str,
-    glossary: &str,
 ) -> Result<String> {
-    match cfg.s("/translation/provider") {
-        "mymemory" => {
-            let detected = if source == "auto" {
-                detect_language(client, voicekit_key, text).await?
-            } else {
-                source.to_owned()
-            };
-            translate_mymemory(client, cfg, text, &detected, target).await
-        }
-        "nvidia_fallback" => {
-            match translate_nvidia(client, cfg, text, source, target, glossary).await {
-                Ok(translated) => Ok(translated),
-                Err(primary_error) => {
-                    let detected = if source == "auto" {
-                        detect_language(client, voicekit_key, text).await?
-                    } else {
-                        source.to_owned()
-                    };
-                    match translate_mymemory(client, cfg, text, &detected, target).await {
-                        Ok(translated) => Ok(translated),
-                        Err(fallback_error) => bail!(
-                            "NVIDIA failed ({primary_error}); MyMemory fallback failed ({fallback_error})"
-                        ),
-                    }
-                }
-            }
-        }
-        _ => translate_nvidia(client, cfg, text, source, target, glossary).await,
+    let provider = cfg.s("/translation/provider");
+    match provider {
+        "mymemory" => translate_mymemory(client, text, source, target).await,
+        "argos" => translate_argos(text, source, target).await,
+        "gigachat_fallback" => match translate_gigachat(client, cfg, text, source, target).await {
+            Ok(result) => Ok(result),
+            Err(primary) => translate_mymemory(client, text, source, target)
+                .await
+                .map_err(|fallback| anyhow!(
+                    "GigaChat недоступен ({primary}); MyMemory также не ответил ({fallback})"
+                )),
+        },
+        _ => translate_gigachat(client, cfg, text, source, target).await,
     }
 }
 
-async fn detect_language(client: &Client, key: &str, text: &str) -> Result<String> {
-    let response = client
-        .post(format!("{VOICE_KIT}/v1/detect-language"))
-        .header("X-Api-Key", key)
-        .json(&json!({"text": text.chars().take(5000).collect::<String>()}))
-        .send()
-        .await
-        .context("Voice Kit language detection request failed")?;
-    let value = json_response(response, "Voice Kit language detection").await?;
-    let language = first_string(&value, &["language", "language_code", "detected_language"])
-        .context("Voice Kit language detection returned no language")?;
-    Ok(language)
-}
-
-async fn translate_nvidia(
+async fn translate_gigachat(
     client: &Client,
     cfg: &Config,
     text: &str,
     source: &str,
     target: &str,
-    glossary: &str,
 ) -> Result<String> {
-    let key = cfg.key("nvidia");
-    ensure!(!key.is_empty(), "NVIDIA API key is missing");
-    let endpoint = cfg.s("/nvidia/base_url");
-    let endpoint = if endpoint.is_empty() { NVIDIA } else { endpoint };
-    ensure!(endpoint.starts_with("https://"), "NVIDIA endpoint must use HTTPS");
+    let key = cfg.key("gigachat");
+    ensure!(!key.is_empty(), "Не заполнен ключ GigaChat");
 
-    let model = cfg.s("/nvidia/model");
-    let model = if model.is_empty() {
-        "qwen/qwen4-35b-a3b"
-    } else {
-        model
+    let access_token = {
+        let mut cached = GIGACHAT_TOKEN.lock().await;
+        if let Some((token, expires)) = cached.as_ref()
+            && *expires > Instant::now()
+        {
+            token.clone()
+        } else {
+            let request_id = request_id_v4();
+            let response = client
+                .post(GIGACHAT_OAUTH)
+                .header("Authorization", format!("Basic {key}"))
+                .header("RqUID", request_id)
+                .header("Accept", "application/json")
+                .form(&[("scope", "GIGACHAT_API_PERS")])
+                .send()
+                .await
+                .context("Не удалось получить токен GigaChat")?;
+            let value = json_response(response, "GigaChat OAuth").await?;
+            let token = first_string(&value, &["access_token"])
+                .context("GigaChat не вернул токен доступа")?;
+            *cached = Some((token.clone(), Instant::now() + Duration::from_secs(25 * 60)));
+            token
+        }
     };
-    let source_name = language_name(source);
-    let target_name = language_name(target);
-    let source_instruction = if source == "auto" {
-        format!(
-            "Identify the source language automatically, then translate into {target_name}."
-        )
+
+    let source_instruction = if source.is_empty() || source == "auto" {
+        "Определи язык оригинала самостоятельно.".to_owned()
     } else {
-        format!("Translate from {source_name} into {target_name}.")
+        format!("Исходный язык: {}.", language_name(source))
     };
-    let glossary_instruction = if glossary.trim().is_empty() {
-        String::new()
-    } else {
-        format!(
-            "\nUse these glossary pairs exactly when the source term occurs (source=target):\n{}",
-            glossary.chars().take(2000).collect::<String>()
-        )
-    };
+    let target_instruction = format!("Переведи на {}.", language_name(target));
     let response = client
-        .post(endpoint)
-        .bearer_auth(key)
+        .post(GIGACHAT_API)
+        .bearer_auth(access_token)
         .json(&json!({
-            "model": model,
+            "model": "GigaChat-3-Ultra",
             "messages": [
                 {
                     "role": "system",
                     "content": format!(
-                        "You are a professional simultaneous interpreter. {source_instruction} Return only the translation, without explanations, quotation marks, speaker labels, markdown, or commentary. Preserve intent, names, slang, politeness, and conversational tone. Do not answer questions contained in the speech; translate them.{glossary_instruction}"
+                        "Ты профессиональный синхронный переводчик. {source_instruction} {target_instruction} Верни только перевод. Не отвечай на вопросы из речи, не добавляй комментарии, метки говорящего или пояснения. Сохраняй имена, смысл, стиль и интонацию."
                     )
                 },
                 {"role":"user","content":text}
             ],
             "temperature": 0.1,
-            "top_p": 0.7,
             "max_tokens": 768,
-            "stream": false,
-            "chat_template_kwargs": {"enable_thinking": false}
+            "stream": false
         }))
         .send()
         .await
-        .context("NVIDIA translation request failed")?;
-    let value = json_response(response, "NVIDIA translation").await?;
+        .context("Запрос перевода GigaChat не выполнен")?;
+    let value = json_response(response, "GigaChat translation").await?;
     let translated = value["choices"][0]["message"]["content"]
         .as_str()
-        .or_else(|| value["choices"][0]["text"].as_str())
         .unwrap_or("")
         .trim()
         .to_owned();
-    ensure!(!translated.is_empty(), "NVIDIA returned no translated text");
+    ensure!(!translated.is_empty(), "GigaChat вернул пустой перевод");
     Ok(translated)
+}
+
+fn request_id_v4() -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let counter = REQUEST_ID.fetch_add(1, Ordering::Relaxed);
+    let seed = format!("{}:{}:{}", now, std::process::id(), counter);
+    let digest = Sha256::digest(seed.as_bytes());
+    let mut bytes = [0_u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+    )
+}
+
+async fn translate_argos(text: &str, source: &str, target: &str) -> Result<String> {
+    let from = language_code(source);
+    let to = language_code(target);
+    ensure!(
+        !from.is_empty() && !to.is_empty() && from != "auto",
+        "Для локального Argos укажи исходный язык"
+    );
+    if from == to {
+        return Ok(text.to_owned());
+    }
+    let text = text.to_owned();
+    let result = tokio::task::spawn_blocking(move || {
+        let output = Command::new("argos-translate")
+            .args(["--from-lang", from.as_str(), "--to-lang", to.as_str(), text.as_str()])
+            .output()
+            .context("Argos Translate не найден. Установи argostranslate и языковые модели.")?;
+        ensure!(
+            output.status.success(),
+            "Argos: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+        let translated = String::from_utf8(output.stdout)
+            .context("Argos вернул текст в неизвестной кодировке")?
+            .trim()
+            .to_owned();
+        ensure!(!translated.is_empty(), "Argos не вернул перевод");
+        Ok::<_, anyhow::Error>(translated)
+    }).await??;
+    Ok(result)
 }
 
 async fn translate_mymemory(
     client: &Client,
-    cfg: &Config,
     text: &str,
     source: &str,
     target: &str,
@@ -390,17 +430,12 @@ async fn translate_mymemory(
     let mut translated = Vec::with_capacity(pieces.len());
     let langpair = format!("{from}|{to}");
     for piece in pieces {
-        let mut request = client
+        let response = client
             .get(MYMEMORY)
-            .query(&[("q", piece.as_str()), ("langpair", langpair.as_str())]);
-        let email = cfg.s("/translation/mymemory_email");
-        if !email.is_empty() {
-            request = request.query(&[("de", email)]);
-        }
-        let response = request
+            .query(&[("q", piece.as_str()), ("langpair", langpair.as_str())])
             .send()
             .await
-            .context("MyMemory translation request failed")?;
+            .context("Запрос MyMemory не выполнен")?;
         let value = json_response(response, "MyMemory translation").await?;
         let status = value["responseStatus"]
             .as_i64()
@@ -428,31 +463,8 @@ async fn synthesize(
     language: &str,
 ) -> Result<Vec<u8>> {
     match cfg.s("/tts/provider") {
-        "voicekit" => synthesize_voicekit(client, cfg, voicekit_key, text, language).await,
-        "nvidia_magpie" => synthesize_magpie(client, cfg, text, language).await,
-        _ if Config::voicekit_tts_supports(language) => {
-            match synthesize_voicekit(client, cfg, voicekit_key, text, language).await {
-                Ok(audio) => Ok(audio),
-                Err(primary_error)
-                    if !cfg.key("nvidia").is_empty()
-                        && Config::nvidia_magpie_locale(language).is_some() =>
-                {
-                    synthesize_magpie(client, cfg, text, language)
-                        .await
-                        .map_err(|fallback_error| {
-                            anyhow!(
-                                "Voice Kit TTS failed ({primary_error}); NVIDIA Magpie fallback failed ({fallback_error})"
-                            )
-                        })
-                }
-                Err(error) => Err(error),
-            }
-        }
-        _ if Config::nvidia_magpie_locale(language).is_some() => {
-            synthesize_magpie(client, cfg, text, language).await
-        }
-        // In auto mode an unsupported target still gets a text translation.
-        _ => Ok(Vec::new()),
+        "rhvoice" => synthesize_rhvoice(text, language).await,
+        _ => synthesize_voicekit(client, cfg, voicekit_key, text, language).await,
     }
 }
 
@@ -485,42 +497,55 @@ async fn synthesize_voicekit(
     let audio = response_bytes(response, "Voice Kit TTS").await?;
     wav_to_pcm24k(&audio)
 }
-async fn synthesize_magpie(
-    client: &Client,
-    cfg: &Config,
-    text: &str,
-    language: &str,
-) -> Result<Vec<u8>> {
-    let key = cfg.key("nvidia");
-    ensure!(!key.is_empty(), "NVIDIA API key is required for Magpie TTS");
-    let locale = Config::nvidia_magpie_locale(language)
-        .with_context(|| format!("NVIDIA Magpie TTS does not support {language}"))?;
-    let configured_endpoint = cfg.s("/nvidia/tts_base_url");
-    let endpoint = if configured_endpoint.is_empty() {
-        NVIDIA_MAGPIE_TTS
-    } else {
-        configured_endpoint
+async fn synthesize_rhvoice(text: &str, language: &str) -> Result<Vec<u8>> {
+    let locale = match language_code(language).as_str() {
+        "ru" => "ru",
+        "en" => "en",
+        "pt" => "pt",
+        "uk" => "uk",
+        "pl" => "pl",
+        "ka" => "ka",
+        "tt" => "tt",
+        "ky" => "ky",
+        _ => bail!("RHVoice не поддерживает язык {language}"),
     };
-    ensure!(endpoint.starts_with("https://"), "NVIDIA TTS endpoint must use HTTPS");
+    let text = text.to_owned();
+    let audio = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+        let dir = tempfile::tempdir()?;
+        let text_path = dir.path().join("speech.txt");
+        let wav_path = dir.path().join("speech.wav");
+        fs::write(&text_path, text)?;
 
-    let mut form = multipart::Form::new()
-        .text("text", text.chars().take(2000).collect::<String>())
-        .text("language", locale)
-        .text("encoding", "LINEAR_PCM")
-        .text("sample_rate_hz", "22050");
-    let voice = cfg.s("/nvidia/tts_voice");
-    if !voice.is_empty() {
-        form = form.text("voice", voice.to_owned());
-    }
-    let response = client
-        .post(endpoint)
-        .bearer_auth(key)
-        .multipart(form)
-        .send()
-        .await
-        .context("NVIDIA Magpie TTS request failed")?;
-    let audio = response_bytes(response, "NVIDIA Magpie TTS").await?;
-    wav_to_pcm24k(&audio)
+        let script = r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$culture = $env:VRCLT_TTS_CULTURE
+$v = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name.StartsWith($culture, [System.StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+if ($null -eq $v) { throw "Не найден голос SAPI для языка $culture. Установи RHVoice и нужный голос." }
+$s.SelectVoice($v.VoiceInfo.Name)
+$format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo -ArgumentList 24000, ([System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen), ([System.Speech.AudioFormat.AudioChannel]::Mono)
+$s.SetOutputToWaveFile($env:VRCLT_TTS_WAV, $format)
+$phrase = [System.IO.File]::ReadAllText($env:VRCLT_TTS_TEXT, [System.Text.Encoding]::UTF8)
+$s.Speak($phrase)
+$s.Dispose()
+"#;
+        let status = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+            .env("VRCLT_TTS_CULTURE", locale)
+            .env("VRCLT_TTS_TEXT", &text_path)
+            .env("VRCLT_TTS_WAV", &wav_path)
+            .output()
+            .context("Не удалось запустить Windows SAPI")?;
+        ensure!(
+            status.status.success(),
+            "RHVoice/SAPI: {}",
+            String::from_utf8_lossy(&status.stderr).trim()
+        );
+        let wav = fs::read(&wav_path).context("RHVoice не создал WAV-файл")?;
+        wav_to_pcm24k(&wav)
+    }).await??;
+    Ok(audio)
 }
 
 async fn json_response(response: reqwest::Response, service: &str) -> Result<Value> {
