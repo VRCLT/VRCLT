@@ -1121,7 +1121,7 @@ impl Studio {
                     .button(l.t("연결 설정", "Connections", "接続設定", "连接设置"))
                     .clicked()
                 {
-                    self.setup_page(2);
+                    self.setup_page(1);
                 }
             });
         });
@@ -1327,10 +1327,13 @@ impl Studio {
                     c.data[direction]["enabled"] = true.into();
                     *c.data.pointer_mut(path).unwrap() = (!on).into();
                     if self.save(c) {
-                        if self.running && !on && self.cfg.key(self.cfg.engine(inbound)).is_empty()
-                        {
-                            self.setup_page(1);
-                            self.error = l.key_needed().into();
+                        if self.running && !on {
+                            if let Err((page, error)) = Self::validate(&self.cfg, self.lang, self.cable()) {
+                                self.setup_page(page);
+                                self.error = error;
+                            } else {
+                                self.route(i, ctx);
+                            }
                         } else {
                             self.route(i, ctx);
                         }
