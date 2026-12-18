@@ -1,3 +1,5 @@
+mod batch;
+
 use crate::{
     config::Config,
     runtime::{CaptionEvent, Lane, Phase},
@@ -309,6 +311,10 @@ pub fn key_rejected(detail: &str) -> bool {
     .any(|s| lower.contains(s))
 }
 pub async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
+    if cfg.engine(lane.inbound) == "voicekit" {
+        batch::supervise(cfg, lane, speak).await;
+        return;
+    }
     let p = cfg.engine(lane.inbound);
     let key = cfg.key(p);
     let mut backoff = 1;
