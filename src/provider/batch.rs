@@ -412,30 +412,36 @@ fn language_code(language: &str) -> String {
     }
 }
 
-fn language_name(language: &str) -> &'static str {
-    match language_code(language).as_str() {
-        "ar" => "Arabic",
-        "de" => "German",
-        "en" => "English",
-        "es" => "Spanish",
-        "fr" => "French",
-        "hi" => "Hindi",
-        "it" => "Italian",
-        "ja" => "Japanese",
-        "ko" => "Korean",
-        "nl" => "Dutch",
-        "pl" => "Polish",
-        "pt" => "Portuguese",
-        "ru" => "Russian",
-        "th" => "Thai",
-        "tr" => "Turkish",
-        "uk" => "Ukrainian",
-        "vi" => "Vietnamese",
-        "zh" => "Chinese",
-        _ => "the detected language",
+fn language_name(language: &str) -> String {
+    let code = language_code(language);
+    match code.as_str() {
+        "ar" => "Arabic".into(),
+        "de" => "German".into(),
+        "en" => "English".into(),
+        "es" => "Spanish".into(),
+        "fr" => "French".into(),
+        "hi" => "Hindi".into(),
+        "it" => "Italian".into(),
+        "ja" => "Japanese".into(),
+        "ko" => "Korean".into(),
+        "nl" => "Dutch".into(),
+        "pl" => "Polish".into(),
+        "pt" => "Portuguese".into(),
+        "ru" => "Russian".into(),
+        "th" => "Thai".into(),
+        "tr" => "Turkish".into(),
+        "uk" => "Ukrainian".into(),
+        "vi" => "Vietnamese".into(),
+        "zh" => "Chinese".into(),
+        "tl" => "Filipino".into(),
+        "yue" => "Cantonese".into(),
+        _ => crate::labels::LANGUAGES
+            .iter()
+            .find(|(candidate, _)| language_code(candidate) == code)
+            .map(|(_, name)| (*name).to_owned())
+            .unwrap_or_else(|| language.to_owned()),
     }
 }
-
 fn split_utf8(text: &str, max_bytes: usize) -> Vec<String> {
     let mut pieces = Vec::new();
     let mut current = String::new();
