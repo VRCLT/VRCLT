@@ -4,7 +4,7 @@ mod updates;
 use crate::{
     audio,
     config::Config,
-    labels::{LANGUAGES, Lang, lang_name, or},
+    labels::{LANGUAGES, Lang, lang_name_for, or},
     osc::{self, Action},
     platform,
     runtime::{Caption, Phase, Route},
@@ -664,14 +664,14 @@ impl Studio {
                                     Stroke::new(1.4_f32, visuals.fg_stroke.color),
                                 ));
                             })
-                            .selected_text(named(lang_name(l.code())))
+                            .selected_text(named(lang_name_for(l.code(), l)))
                             .show_ui(ui, |ui| {
                                 ui.set_min_width(126.);
                                 for code in Lang::CODES {
                                     if ui
                                         .selectable_label(
                                             Lang::new(code) == l,
-                                            named(lang_name(code)),
+                                            named(lang_name_for(code, l)),
                                         )
                                         .clicked()
                                     {
@@ -1375,7 +1375,7 @@ impl Studio {
             );
             ComboBox::from_id_salt(p)
                 .width(ui.available_width().min(240.))
-                .selected_text(named(lang_name(&current)))
+                .selected_text(named(lang_name_for(&current, l)))
                 .show_ui(ui, |ui| {
                     for code in ["ko", "en", "ja", "zh-Hans", "zh-Hant"] {
                         ui.selectable_value(&mut current, code.into(), named(lang_name(code)));
