@@ -468,13 +468,12 @@ mod tests {
         cfg.data["outbound"]["tts_device"] = "Speakers".into();
         let plan = env.plan(&cfg);
         assert_eq!(plan.mic.as_deref(), Some("Headset"));
-        assert_eq!(plan.out.as_deref(), Some("CABLE Input"));
-        assert_eq!(plan.game_mic.as_deref(), Some("CABLE Output"));
+        assert!(plan.out.is_none() && plan.game_mic.is_none());
         assert!(plan.osc);
         env.game_open = true;
         cfg.data["outbound"]["mic_device"] = "Headset".into();
         let plan = env.plan(&cfg);
-        assert!(plan.mic.is_none() && plan.game_mic.is_none() && !plan.osc && plan.out.is_some());
+        assert!(plan.mic.is_none() && plan.game_mic.is_none() && !plan.osc && plan.out.is_none());
         cfg.profile("discord");
         assert!(!env.plan(&cfg).osc);
     }
