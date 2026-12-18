@@ -3,13 +3,15 @@ use crate::{
     runtime::{Lane, Phase},
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use parking_lot::Mutex;
 use reqwest::{Client, multipart};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    process::Command,
-    sync::{Arc, LazyLock, atomic::{AtomicU64, Ordering}},
+    io::{BufRead, BufReader, Write},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    sync::{Arc, LazyLock, OnceLock, Weak, atomic::{AtomicU64, Ordering}},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::mpsc;
@@ -27,6 +29,140 @@ const SAMPLE_RATE: u32 = 16_000;
 const OUTPUT_RATE: u32 = 24_000;
 const MAX_UTTERANCE_SECONDS: usize = 20;
 const END_SILENCE: Duration = Duration::from_millis(300);
+static ARGOS_WORKER: OnceLock<Mutex<Weak<Mutex<ArgosWorker>>>> = OnceLock::new();
+
+struct ArgosWorker {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+}
+
+impl ArgosWorker {
+    fn start() -> Result<Self> {
+        const SCRIPT: &str = include_str!("argos_worker.py");
+        let mut last_error = String::new();
+
+        for (program, launcher) in [("python", false), ("py", true)] {
+            let mut command = Command::new(program);
+            if launcher {
+                command.args(["-3", "-u", "-c", SCRIPT]);
+            } else {
+                command.args(["-u", "-c", SCRIPT]);
+            }
+            let child = match command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .env("PYTHONIOENCODING", "utf-8")
+                .spawn()
+            {
+                Ok(child) => child,
+                Err(error) => {
+                    last_error = error.to_string();
+                    continue;
+                }
+            };
+
+            match Self::from_child(child) {
+                Ok(worker) => return Ok(worker),
+                Err(error) => last_error = format!("{error:#}"),
+            }
+        }
+
+        bail!(
+            "Не удалось запустить Argos Translate. Установи Python и пакет `argostranslate`: {last_error}"
+        )
+    }
+
+    fn from_child(mut child: Child) -> Result<Self> {
+        let (Some(input), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("Python не открыл каналы локального переводчика");
+        };
+        let mut output = BufReader::new(stdout);
+        let mut line = String::new();
+        let bytes = match output.read_line(&mut line) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error.into());
+            }
+        };
+        if bytes == 0 {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("Python завершился до запуска Argos Translate");
+        }
+        let ready: Value = match serde_json::from_str(&line) {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error).context("Argos вернул некорректный ответ запуска");
+            }
+        };
+        if !ready["ready"].as_bool().unwrap_or(false) {
+            let detail = ready["error"]
+                .as_str()
+                .unwrap_or("Модуль argostranslate не найден")
+                .to_owned();
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("Argos: {detail}");
+        }
+        Ok(Self {
+            child,
+            input,
+            output,
+        })
+    }
+
+    fn translate(&mut self, source: &str, target: &str, text: &str) -> Result<String> {
+        let request = json!({
+            "source": source,
+            "target": target,
+            "text": text
+        });
+        serde_json::to_writer(&mut self.input, &request)?;
+        self.input.write_all(b"\\n")?;
+        self.input.flush()?;
+
+        let mut line = String::new();
+        ensure!(
+            self.output.read_line(&mut line)? > 0,
+            "Локальный обработчик Argos остановился"
+        );
+        let response: Value =
+            serde_json::from_str(&line).context("Argos вернул некорректный ответ")?;
+        if !response["ok"].as_bool().unwrap_or(false) {
+            let detail = response["error"].as_str().unwrap_or("Неизвестная ошибка");
+            bail!("Argos: {detail}");
+        }
+        let translated = response["text"].as_str().unwrap_or("").trim().to_owned();
+        ensure!(!translated.is_empty(), "Argos не вернул перевод");
+        Ok(translated)
+    }
+}
+
+impl Drop for ArgosWorker {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn shared_argos_worker() -> Result<Arc<Mutex<ArgosWorker>>> {
+    let cache = ARGOS_WORKER.get_or_init(|| Mutex::new(Weak::new()));
+    let mut cached = cache.lock();
+    if let Some(worker) = cached.upgrade() {
+        return Ok(worker);
+    }
+    let worker = Arc::new(Mutex::new(ArgosWorker::start()?));
+    *cached = Arc::downgrade(&worker);
+    Ok(worker)
+}
 
 pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
     let stt_provider = cfg.s("/stt/provider");
@@ -73,6 +209,25 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
         None
     };
 
+    let local_argos = if cfg.s("/translation/provider") == "argos" {
+        lane.phase(Phase::Connecting);
+        match tokio::task::spawn_blocking(shared_argos_worker).await {
+            Ok(Ok(worker)) => Some(worker),
+            Ok(Err(error)) => {
+                *lane.issue.lock() = format!("Argos: {error:#}");
+                lane.phase(Phase::Stopped);
+                return;
+            }
+            Err(error) => {
+                *lane.issue.lock() = format!("Argos: {error}");
+                lane.phase(Phase::Stopped);
+                return;
+            }
+        }
+    } else {
+        None
+    };
+
     let client = match Client::builder()
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(45))
@@ -91,6 +246,7 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
     let worker_lane = lane.clone();
     let worker_client = client.clone();
     let worker_asr = local_asr.clone();
+    let worker_argos = local_argos.clone();
     // A JoinSet owns the phrase worker. If the route is stopped and this future is
     // aborted, dropping the set also aborts any in-flight HTTP request.
     let mut workers = tokio::task::JoinSet::new();
@@ -108,6 +264,7 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
                 &pcm,
                 speak,
                 worker_asr.clone(),
+                worker_argos.clone(),
             )
             .await
             {
@@ -178,11 +335,12 @@ async fn process_utterance(
     pcm: &[u8],
     speak: bool,
     local_asr: Option<Arc<crate::audio::local_asr::LocalAsr>>,
+    local_argos: Option<Arc<Mutex<ArgosWorker>>>,
 ) -> Result<()> {
     let (original, source_language) = if cfg.s("/stt/provider") == "vosk" {
         let asr = local_asr.context("Локальная модель Vosk не загружена")?;
         let audio = pcm.to_vec();
-        let text = tokio::task::spawn_blocking(move || asr.lock().transcribe(&audio)).await??;
+        let text = tokio::task::spawn_blocking(move || asr.transcribe(&audio)).await??;
         (text, cfg.s(Config::source_path(lane.inbound)).to_owned())
     } else {
         let wav = pcm16_wav(pcm, SAMPLE_RATE);
@@ -241,6 +399,7 @@ async fn process_utterance(
         &original,
         &source_language,
         target_language,
+        local_argos,
     ).await?;
     ensure!(!translated.trim().is_empty(), "Сервис перевода вернул пустой результат");
 
@@ -269,11 +428,12 @@ async fn translate(
     text: &str,
     source: &str,
     target: &str,
+    local_argos: Option<Arc<Mutex<ArgosWorker>>>,
 ) -> Result<String> {
     let provider = cfg.s("/translation/provider");
     match provider {
         "mymemory" => translate_mymemory(client, text, source, target).await,
-        "argos" => translate_argos(text, source, target).await,
+        "argos" => translate_argos(local_argos, text, source, target).await,
         "gigachat_fallback" => match translate_gigachat(client, cfg, text, source, target).await {
             Ok(result) => Ok(result),
             Err(primary) => translate_mymemory(client, text, source, target)
@@ -380,35 +540,24 @@ fn request_id_v4() -> String {
     )
 }
 
-async fn translate_argos(text: &str, source: &str, target: &str) -> Result<String> {
+async fn translate_argos(
+    worker: Option<Arc<Mutex<ArgosWorker>>>,
+    text: &str,
+    source: &str,
+    target: &str,
+) -> Result<String> {
+    let worker = worker.context("Локальный обработчик Argos не запущен")?;
     let from = language_code(source);
     let to = language_code(target);
     ensure!(
-        !from.is_empty() && !to.is_empty() && from != "auto",
-        "Для локального Argos укажи исходный язык"
+        !from.is_empty() && from != "auto" && !to.is_empty(),
+        "Для Argos укажи исходный язык и язык перевода"
     );
     if from == to {
         return Ok(text.to_owned());
     }
     let text = text.to_owned();
-    let result = tokio::task::spawn_blocking(move || {
-        let output = Command::new("argos-translate")
-            .args(["--from-lang", from.as_str(), "--to-lang", to.as_str(), text.as_str()])
-            .output()
-            .context("Argos Translate не найден. Установи argostranslate и языковые модели.")?;
-        ensure!(
-            output.status.success(),
-            "Argos: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-        let translated = String::from_utf8(output.stdout)
-            .context("Argos вернул текст в неизвестной кодировке")?
-            .trim()
-            .to_owned();
-        ensure!(!translated.is_empty(), "Argos не вернул перевод");
-        Ok::<_, anyhow::Error>(translated)
-    }).await??;
-    Ok(result)
+    tokio::task::spawn_blocking(move || worker.lock().translate(&from, &to, &text)).await?
 }
 
 async fn translate_mymemory(
