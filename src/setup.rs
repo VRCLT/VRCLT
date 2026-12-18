@@ -21,50 +21,6 @@ fn name(key: &RegKey, field: &str) -> String {
         })
 }
 
-// This action opens VB-Audio's own signed installer after the user chooses it.
-pub async fn install_cable() -> Result<()> {
-    use std::{
-        env, fs,
-        io::{Cursor, Read},
-        os::windows::process::CommandExt,
-        path::PathBuf,
-        process::Command,
-        time::Duration,
-    };
-    let mut response = reqwest::Client::builder()
-        .timeout(Duration::from_secs(45))
-        .build()?
-        .get("https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip")
-        .send()
-        .await?
-        .error_for_status()?;
-    let mut pack = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        ensure!(
-            pack.len() + chunk.len() <= 20 * 1024 * 1024,
-            "VB-CABLE download too large"
-        );
-        pack.extend(chunk);
-    }
-    tokio::task::spawn_blocking(move||->Result<()>{
-        let dir=tempfile::tempdir()?;let mut archive=zip::ZipArchive::new(Cursor::new(pack))?;let mut left=80u64*1024*1024;
-        for i in 0..archive.len(){let member=archive.by_index(i)?;let relative=member.enclosed_name().ok_or_else(||anyhow::anyhow!("Invalid driver archive path"))?;let path=dir.path().join(relative);
-            if member.is_dir(){fs::create_dir_all(&path)?;continue;}
-            ensure!(member.size()<=left,"Driver archive too large");if let Some(parent)=path.parent(){fs::create_dir_all(parent)?;}
-            let mut f=fs::File::create(&path)?;let n=std::io::copy(&mut member.take(left+1),&mut f)?;ensure!(n<=left,"Driver archive too large");left-=n;
-        }
-        let exe=dir.path().join("VBCABLE_Setup_x64.exe");ensure!(exe.is_file(),"VB-CABLE installer missing");
-        let ps=PathBuf::from(env::var_os("SystemRoot").unwrap_or_else(||r"C:\Windows".into())).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
-        let status=Command::new(ps).creation_flags(0x08000000).env("VRCLT_CABLE_SETUP",&exe)
-            .args(["-NoProfile","-NonInteractive","-Command",r#"$ErrorActionPreference='Stop'
-$s = Get-AuthenticodeSignature -LiteralPath $env:VRCLT_CABLE_SETUP
-if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'BUREL VINCENT') { exit 91 }
-$p = Start-Process -FilePath $env:VRCLT_CABLE_SETUP -WorkingDirectory (Split-Path -LiteralPath $env:VRCLT_CABLE_SETUP) -Verb RunAs -PassThru -Wait
-exit $p.ExitCode"#]).status()?;
-        ensure!(status.code()!=Some(91),"VB-Audio signature verification failed");
-        ensure!(status.success()||status.code()==Some(3010),"Installer closed with status {status}");Ok(())
-    }).await?
-}
 pub struct Changes(Vec<(String, Option<RegValue>, RegValue)>);
 impl Changes {
     pub fn apply(mic: Option<&str>, osc: bool) -> Result<Self> {
