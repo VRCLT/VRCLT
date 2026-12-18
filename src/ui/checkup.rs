@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     audio::voice_sample::{Capture, CaptureMode},
-    setup::{Cable, Plan, Undo, virtual_device},
+    setup::{Plan, Undo, virtual_device},
 };
 
 #[derive(Default)]
@@ -28,7 +28,6 @@ struct Finder {
 #[derive(Clone, Copy)]
 enum Fix {
     Key,
-    Cable,
     Mic,
     Output,
     Game,
@@ -327,106 +326,36 @@ impl Studio {
             missing.unwrap_or("Локальная обработка"),
             Fix::Key,
         );
-        let cable = self.cable();
-        if cfg.b("/outbound/enabled") || cable == Cable::Ready {
-            add(
-                "VB-CABLE",
-                if cable == Cable::Ready {
-                    ready
-                } else {
-                    l.t("선택 사항", "Optional", "任意", "可选")
-                },
-                true,
-                if cable == Cable::Ready {
-                    "CABLE Input / CABLE Output"
-                } else {
-                    cable.guidance(l)
-                },
-                Fix::Cable,
-            );
+        if cfg.b("/outbound/enabled") {
             let mic = env.current(true, cfg.s("/outbound/mic_device"));
-            let usable = !mic.is_empty() && !virtual_device(mic);
+            let usable = !mic.is_empty();
             add(
                 l.input(),
-                if usable {
-                    ready
-                } else if mic.is_empty() {
-                    absent
-                } else {
-                    needs
-                },
+                if usable { ready } else { absent },
                 usable,
                 or(mic, cfg.s("/outbound/mic_device")),
                 Fix::Mic,
             );
-            if cable == Cable::Ready {
-                let original = !cfg.translation_active(false) || cfg.b("/outbound/text_only");
-                let saved = cfg.s("/outbound/tts_device");
-                let out = if original {
-                    env.passthrough_output(saved).unwrap_or_default()
-                } else {
-                    env.current(false, saved)
-                };
-                let valid = env.cable_output_selected(out);
+
+            if cfg.b("/outbound/voice_output") && !cfg.b("/outbound/text_only") {
+                let out = env.current(false, cfg.s("/outbound/tts_device"));
+                let valid = !out.is_empty();
                 add(
-                    if original {
-                        l.t(
-                            "원음 출력",
-                            "Original microphone output",
-                            "原音の出力",
-                            "原声输出",
-                        )
-                    } else {
-                        l.t("번역 출력", "Voice output", "翻訳出力", "翻译输出")
-                    },
-                    if valid {
-                        ready
-                    } else if out.is_empty() {
-                        absent
-                    } else {
-                        needs
-                    },
+                    l.t("번역 출력", "Translated voice output", "翻訳音声の出力", "翻译语音输出"),
+                    if valid { ready } else { absent },
                     valid,
-                    or(out, cfg.s("/outbound/tts_device")),
+                    if valid {
+                        out
+                    } else {
+                        l.t(
+                            "Windows 기본 출력 장치를 확인하세요.",
+                            "Choose an available Windows or Voicemeeter output device.",
+                            "Windows または Voicemeeter の出力デバイスを選択してください。",
+                            "请选择可用的 Windows 或 Voicemeeter 输出设备。",
+                        )
+                    },
                     Fix::Output,
                 );
-                if cfg.s("/app/mode") == "vrchat" {
-                    let valid = env.game_mics_ready();
-                    add(
-                        l.t(
-                            "VRChat 마이크",
-                            "VRChat mic",
-                            "VRChat マイク",
-                            "VRChat 麦克风",
-                        ),
-                        if valid {
-                            ready
-                        } else if !env.game {
-                            l.t("미확인", "Unknown", "未確認", "未确认")
-                        } else {
-                            needs
-                        },
-                        valid,
-                        if valid {
-                            "CABLE Output"
-                        } else if !env.game {
-                            l.t(
-                                "VRChat을 한 번 실행하면 설정을 확인할 수 있습니다.",
-                                "Run VRChat once to create its settings.",
-                                "VRChat を一度起動してください。",
-                                "请先运行一次 VRChat。",
-                            )
-                        } else {
-                            l.t(
-                                "VR 및 데스크톱 마이크를 CABLE Output으로 설정하세요.",
-                                "Set VR and desktop microphones to CABLE Output.",
-                                "VR とデスクトップで CABLE Output を選択してください。",
-                                "请将 VR 和桌面麦克风设为 CABLE Output。",
-                            )
-                        },
-                        Fix::Game,
-                    );
-                }
             }
         }
         if env.needs_osc(cfg) {
@@ -583,22 +512,6 @@ impl Studio {
                             self.setup_page(1);
                         }
                     }
-                    Fix::Cable if self.cable() == Cable::Missing => {
-                        if ui
-                            .add_enabled(
-                                self.installer.is_none(),
-                                Button::new(l.t(
-                                    "VB-Cable 설치",
-                                    "Install VB-Cable",
-                                    "VB-Cable を導入",
-                                    "安装 VB-Cable",
-                                )),
-                            )
-                            .clicked()
-                        {
-                            self.install_driver(ctx);
-                        }
-                    }
                     Fix::Mic => {
                         if ui.link(l.find_mic()).clicked() {
                             let inputs = self
@@ -744,17 +657,5 @@ impl Studio {
         } else {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
-    }
-    pub(super) fn install_driver(&mut self, ctx: &Context) {
-        if self.installer.is_some() {
-            return;
-        }
-        let (tx, rx) = mpsc::channel();
-        self.installer = Some(rx);
-        let ctx = ctx.clone();
-        self.rt.spawn(async move {
-            let _ = tx.send(crate::setup::install_cable().await);
-            ctx.request_repaint();
-        });
     }
 }

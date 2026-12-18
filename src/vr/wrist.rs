@@ -260,11 +260,6 @@ impl Layout {
         self.icon(645, 318, 23, Icon::Chevron, MUTE);
     }
     fn voice(&mut self, v: &View, l: Lang, page: usize) {
-        if v.cable != crate::setup::Cable::Ready {
-            self.label(r(27, 112, 663, 59), "VB-Audio Cable", 35, true, TEXT);
-            self.label(r(27, 182, 663, 59), v.cable.guidance(l), 23, false, TEXT);
-            return;
-        }
         let volume = v.cfg.voice_volume();
         if v.cfg.b("/outbound/text_only") {
             self.label(r(27, 88, 355, 36), l.voice_volume(), 30, true, TEXT);
