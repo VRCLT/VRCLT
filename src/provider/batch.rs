@@ -20,6 +20,8 @@ const GIGACHAT_OAUTH: &str = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
 const GIGACHAT_API: &str = "https://api.giga.chat/v1/chat/completions";
 static GIGACHAT_TOKEN: LazyLock<tokio::sync::Mutex<Option<(String, String, Instant)>>> =
     LazyLock::new(|| tokio::sync::Mutex::new(None));
+static GIGACHAT_REQUEST_LOCK: LazyLock<tokio::sync::Mutex<()>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(()));
 static REQUEST_ID: AtomicU64 = AtomicU64::new(0);
 const SAMPLE_RATE: u32 = 16_000;
 const OUTPUT_RATE: u32 = 24_000;
@@ -293,6 +295,8 @@ async fn translate_gigachat(
 ) -> Result<String> {
     let key = cfg.key("gigachat");
     ensure!(!key.is_empty(), "Не заполнен ключ GigaChat");
+    // Freemium permits one active generation stream per personal account.
+    let _request_guard = GIGACHAT_REQUEST_LOCK.lock().await;
 
     let access_token = {
         let mut cached = GIGACHAT_TOKEN.lock().await;
