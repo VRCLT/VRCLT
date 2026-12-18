@@ -8,12 +8,6 @@ use std::{
 };
 
 pub const ENGINES: [&str; 1] = ["voicekit"];
-/// Selectable Gemini translation models, newest (the default) first.
-pub const GEMINI_MODELS: [(&str, &str); 2] = [
-    ("gemini-4-live-translate", "4 Live Translate"),
-    ("gemini-3.5-live-translate-preview", "3.5 Live Translate"),
-];
-
 #[derive(Clone)]
 pub struct Config {
     pub data: Value,
@@ -73,7 +67,6 @@ impl Config {
     }
     pub fn load(path: &Path) -> Result<Self> {
         let mut cfg = Self::default();
-        let current = cfg.data["config_version"].clone();
         let contents = match fs::read_to_string(path) {
             Ok(s) => s,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(cfg),
@@ -119,12 +112,6 @@ impl Config {
             }
         }
         cfg.data["config_version"] = 2.into();
-        // Settings saved before 2.2 always carry the old default model, so move them
-        // to the current one once. Choosing the older model afterwards is kept.
-        if version < 1 && cfg.s("/model") == GEMINI_MODELS[1].0 {
-            cfg.data["model"] = GEMINI_MODELS[0].0.into();
-        }
-        cfg.data["config_version"] = current;
         if let Some(lines) = cfg.data["outbound"]["glossary"].as_array() {
             let terms = lines
                 .iter()
@@ -216,58 +203,24 @@ impl Config {
         // Only the modular Voice Kit pipeline is currently exposed in the UI.
         "voicekit"
     }
-    /// A Soniox host such as `stt-rt` in the region the key belongs to.
-    pub fn soniox_host(&self, service: &str) -> String {
-        match self.s("/soniox/region") {
-            region @ ("eu" | "jp" | "in") => format!("{service}.{region}.soniox.com"),
-            _ => format!("{service}.soniox.com"),
-        }
-    }
-    /// The selected Gemini model as shown to the user; an unlisted id is shown as is.
-    pub fn gemini_model(&self) -> &str {
-        let model = self.s("/model");
-        GEMINI_MODELS
-            .iter()
-            .find(|m| m.0 == model)
-            .map_or(model, |m| m.1)
-    }
-    pub fn speaker_ids(&self, engine: &str) -> bool {
-        match engine {
-            "soniox" => true,
-            "qwen" => self
-                .s("/qwen/model")
-                .to_ascii_lowercase()
-                .split_once("qwen")
-                .and_then(|(_, m)| m.split_once("-livetranslate"))
-                .and_then(|(version, _)| version.split_once('.'))
-                .and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)))
-                .is_some_and(|version| version >= (3, 8)),
-            _ => false,
-        }
+    /// The free phrase-based pipeline does not assign persistent speaker identities.
+    pub fn speaker_ids(&self, _engine: &str) -> bool {
+        false
     }
     pub fn key_path(p: &str) -> String {
-        if p == "gemini" {
-            "/api_key".into()
-        } else {
-            format!("/{p}/api_key")
-        }
+        format!("/{p}/api_key")
     }
     pub fn key(&self, p: &str) -> String {
         let saved = self.s(&Self::key_path(p));
         if !saved.is_empty() {
             return saved.into();
         }
-        env::var(match p {
+        let variable = match p {
             "voicekit" => "VOICEKIT_API_KEY",
             "nvidia" => "NVIDIA_API_KEY",
-            "openai" => "OPENAI_API_KEY",
-            "soniox" => "SONIOX_API_KEY",
-            "qwen" => "DASHSCOPE_API_KEY",
-            _ => "GEMINI_API_KEY",
-        })
-        .unwrap_or_default()
-        .trim()
-        .into()
+            _ => return String::new(),
+        };
+        env::var(variable).unwrap_or_default().trim().into()
     }
 }
 #[cfg(test)]
