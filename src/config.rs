@@ -72,12 +72,12 @@ impl Config {
             anyhow::anyhow!("Invalid YAML (line {line})")
         })?;
         if !saved.is_object() {
-            bail!("Expected a YAML mapping");
+            bail!("Ожидался объект настроек YAML");
         }
         let version = saved["config_version"].as_u64().unwrap_or(0);
         for key in cfg.data.as_object().unwrap().keys() {
             if cfg.data[key].is_object() && saved.get(key).is_some_and(|v| !v.is_object()) {
-                bail!("Invalid settings section: {key}");
+                bail!("Неверный раздел настроек: {key}");
             }
         }
         merge(&mut cfg.data, saved.clone());
@@ -184,7 +184,7 @@ impl Config {
         file.write_all(serde_yaml_ng::to_string(&self.data)?.as_bytes())?;
         file.as_file().sync_all()?;
         file.persist(path)
-            .context("Could not replace configuration")?;
+            .context("Не удалось сохранить файл настроек")?;
         Ok(())
     }
     pub fn profile(&mut self, mode: &str) {
