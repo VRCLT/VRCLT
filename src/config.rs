@@ -152,7 +152,12 @@ impl Config {
         } else {
             cfg.data["inbound"]["source_language"] = "auto".into();
         }
-        cfg.data["config_version"] = 4.into();
+        // v5 removes VB-CABLE as the default output route. Clear legacy CABLE Input
+        // so users can choose their Voicemeeter endpoint or the Windows default.
+        if version < 5 && cfg.s("/outbound/tts_device").to_ascii_lowercase().starts_with("cable input") {
+            cfg.data["outbound"]["tts_device"] = "".into();
+        }
+        cfg.data["config_version"] = 5.into();
         if let Some(lines) = cfg.data["outbound"]["glossary"].as_array() {
             let terms = lines
                 .iter()
@@ -303,7 +308,7 @@ mod tests {
         cfg.save(&path).unwrap();
         let saved = Config::load(&path).unwrap();
         assert_eq!(saved.data["future"]["values"][1], 2);
-        assert_eq!(saved.data["config_version"].as_u64(), Some(4));
+        assert_eq!(saved.data["config_version"].as_u64(), Some(5));
     }
 
     #[test]
