@@ -345,14 +345,14 @@ impl Studio {
                     if valid { ready } else { absent },
                     valid,
                     if valid {
-                        out.to_owned()
+                        out
                     } else {
                         l.t(
                             "Windows 기본 출력 장치를 확인하세요.",
                             "Choose an available Windows or Voicemeeter output device.",
                             "Windows または Voicemeeter の出力デバイスを選択してください。",
                             "请选择可用的 Windows 或 Voicemeeter 输出设备。",
-                        ).to_owned()
+                        )
                     },
                     Fix::Output,
                 );
