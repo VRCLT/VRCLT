@@ -45,7 +45,10 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
     let worker_cfg = cfg.clone();
     let worker_lane = lane.clone();
     let worker_client = client.clone();
-    tokio::spawn(async move {
+    // A JoinSet owns the phrase worker. If the route is stopped and this future is
+    // aborted, dropping the set also aborts any in-flight HTTP request.
+    let mut workers = tokio::task::JoinSet::new();
+    workers.spawn(async move {
         while let Some(pcm) = rx.recv().await {
             if !worker_lane.alive() {
                 break;
@@ -116,6 +119,7 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
         let _ = tx.try_send(utterance);
     }
     drop(tx);
+    workers.abort_all();
 }
 
 async fn process_utterance(
