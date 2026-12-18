@@ -820,7 +820,13 @@ impl Studio {
             hint(ui, "Бесплатно: 150 минут распознавания в месяц. Фразы отправляются после паузы.");
         }
         if stt == "vosk" {
-            hint(ui, "Локально, без отправки аудио. Модель RU/EN скачивается один раз (~45 МБ), затем занимает около 300 МБ ОЗУ.");
+            if self.draft.s("/outbound/source_language").is_empty() {
+                self.draft.data["outbound"]["source_language"] = "ru".into();
+            }
+            if self.draft.s("/inbound/source_language").is_empty() {
+                self.draft.data["inbound"]["source_language"] = "en".into();
+            }
+            hint(ui, "Локально. Модель RU/EN скачивается один раз (~45 МБ), занимает около 300 МБ ОЗУ.");
             ui.horizontal(|ui| {
                 self.source_language(ui, "/outbound/source_language", "Моя речь");
                 self.source_language(ui, "/inbound/source_language", "Речь других");
