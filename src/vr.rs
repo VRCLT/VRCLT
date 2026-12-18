@@ -460,7 +460,10 @@ fn render(
             if let Some(action) = menu.poll() {
                 send(action);
             }
-            let filter_status = dashboard::filter_status(menu.dashboard, &view, l);
+            let filter_status = (
+                c.b(Config::speech_filter_path(false)),
+                c.b(Config::speech_filter_path(true)),
+            );
             if filter_status != last_filter_status {
                 last_filter_status = filter_status;
                 menu.dirty = true;
