@@ -38,7 +38,6 @@ pub struct Studio {
     lang: Lang,
     checks: checkup::Checkup,
     osc_health: Arc<std::sync::atomic::AtomicU8>,
-    installer: Option<Receiver<anyhow::Result<()>>>,
     running: bool,
     pending_volume: Option<(i32, Instant)>,
     rt: Runtime,
@@ -59,7 +58,6 @@ pub struct Studio {
     about: bool,
     updates: crate::update::Updater,
     updates_open: bool,
-    voice_help: bool,
     held: bool,
     tray: Option<TrayIcon>,
     overlay: subtitles::DesktopOverlay,
@@ -136,7 +134,6 @@ impl Studio {
             lang,
             checks: Default::default(),
             osc_health: Default::default(),
-            installer: None,
             running: false,
             pending_volume: None,
             rt,
@@ -157,7 +154,6 @@ impl Studio {
             about: false,
             updates: Default::default(),
             updates_open: false,
-            voice_help: false,
             held: false,
             tray,
             overlay,
@@ -190,14 +186,8 @@ impl Studio {
         }
     }
     fn choose_text_mode(&mut self, text: bool, ctx: &Context) {
-        if !text && self.cable() != Cable::Ready {
-            self.voice_help = true;
-            if self.devices_rx.is_none() {
-                self.discover(ctx);
-            }
-        } else {
-            self.change_lane(0, "/outbound/text_only", text.into(), ctx);
-        }
+        // Text/voice choice is not gated by any particular virtual audio driver.
+        self.change_lane(0, "/outbound/text_only", text.into(), ctx);
     }
     fn setup_page(&mut self, n: usize) {
         if self.page == Page::Live {
@@ -1728,13 +1718,6 @@ impl eframe::App for Studio {
                 }
             }
         }
-        if let Some(result) = self.installer.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            self.installer = None;
-            match result {
-                Ok(()) => self.discover(ctx),
-                Err(e) => self.error = e.to_string(),
-            }
-        }
         if let Some(rx) = &self.devices_rx {
             if let Ok(devices) = rx.try_recv() {
                 let previous = self.cable();
@@ -1833,54 +1816,6 @@ impl eframe::App for Studio {
             });
         self.checkup_dialog(ctx);
         self.update_dialog(ctx);
-        if self.voice_help {
-            let l = self.lang;
-            let cable = self.cable();
-            let modal = Modal::new(Id::new("voice-cable-help")).show(ctx, |ui| {
-                ui.set_max_width(400.);
-                ui.heading(l.t("번역 음성", "Translated voice", "翻訳音声", "翻译语音"));
-                ui.label(cable.guidance(l));
-                ui.label(l.t(
-                    "텍스트 번역과 상대방 자막은 케이블 없이 사용할 수 있습니다.",
-                    "Text translation and incoming captions work without the cable.",
-                    "テキスト翻訳と相手の字幕はケーブルなしで使えます。",
-                    "文字翻译和对方字幕无需虚拟声卡。",
-                ));
-                ui.horizontal_wrapped(|ui| {
-                    if cable == Cable::Missing {
-                        ui.hyperlink_to(
-                            l.t(
-                                "VB-Audio 공식 설치 페이지",
-                                "VB-Audio download page",
-                                "VB-Audio 公式配布ページ",
-                                "VB-Audio 官方下载页",
-                            ),
-                            "https://vb-audio.com/Cable/",
-                        );
-                    }
-                    if ui
-                        .add_enabled(
-                            self.devices_rx.is_none(),
-                            Button::new(l.t(
-                                "장치 다시 찾기",
-                                "Refresh devices",
-                                "機器を再検出",
-                                "刷新设备",
-                            )),
-                        )
-                        .clicked()
-                    {
-                        self.discover(ctx);
-                    }
-                    if ui.button(l.t("닫기", "Close", "閉じる", "关闭")).clicked() {
-                        self.voice_help = false;
-                    }
-                });
-            });
-            if modal.should_close() {
-                self.voice_help = false;
-            }
-        }
         if self.about {
             Window::new("VRCLT")
                 .open(&mut self.about)
