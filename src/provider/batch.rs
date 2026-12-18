@@ -126,7 +126,7 @@ impl ArgosWorker {
             "text": text
         });
         serde_json::to_writer(&mut self.input, &request)?;
-        self.input.write_all(b"\\n")?;
+        self.input.write_all(b"\n")?;
         self.input.flush()?;
 
         let mut line = String::new();
