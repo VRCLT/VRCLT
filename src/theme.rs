@@ -404,7 +404,7 @@ pub fn engines(
     painter.text(
         pos2(x, rect.top() + 13.),
         Align2::LEFT_TOP,
-        "Voice Kit + translation chain",
+        "Облачная связка",
         FontId::new(22., FontFamily::Name("Heading".into())),
         TEXT,
     );
@@ -413,7 +413,7 @@ pub fn engines(
         Align2::LEFT_BOTTOM,
         l.t(
             "무료 REST STT/TTS · GigaChat 또는 MyMemory 번역",
-            "Free REST speech-to-text / text-to-speech · GigaChat or MyMemory translation",
+            "STT · перевод GigaChat · TTS",
             "無料 REST STT/TTS · GigaChat または MyMemory 翻訳",
             "免费 REST 语音识别/合成 · GigaChat 或 MyMemory 翻译",
         ),
@@ -421,7 +421,7 @@ pub fn engines(
         MUTE,
     );
     response.widget_info(|| {
-        WidgetInfo::selected(WidgetType::RadioButton, true, active, "Voice Kit + translation chain")
+        WidgetInfo::selected(WidgetType::RadioButton, true, active, "Облачная связка")
     });
     if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
         Some("voicekit")
