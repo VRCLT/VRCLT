@@ -51,7 +51,7 @@ pub(super) async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
             Ok(_) => match tokio::task::spawn_blocking(move || {
                 crate::audio::local_asr::LocalAsr::open(&language)
             }).await {
-                Ok(Ok(asr)) => Some(Arc::new(parking_lot::Mutex::new(asr))),
+                Ok(Ok(asr)) => Some(Arc::new(asr)),
                 Ok(Err(error)) => {
                     *lane.issue.lock() = format!("Vosk: {error:#}");
                     lane.phase(Phase::Stopped);
@@ -177,7 +177,7 @@ async fn process_utterance(
     voicekit_key: &str,
     pcm: &[u8],
     speak: bool,
-    local_asr: Option<Arc<parking_lot::Mutex<crate::audio::local_asr::LocalAsr>>>,
+    local_asr: Option<Arc<crate::audio::local_asr::LocalAsr>>,
 ) -> Result<()> {
     let (original, source_language) = if cfg.s("/stt/provider") == "vosk" {
         let asr = local_asr.context("Локальная модель Vosk не загружена")?;
@@ -201,7 +201,7 @@ async fn process_utterance(
             .send()
             .await
             .context("Запрос распознавания Voice Kit не выполнен")?;
-        let transcription = json_response(response, "Voice Kit STT").await?;
+        let transcription = json_response(response, "Распознавание Voice Kit").await?;
         let original = first_string(&transcription, &["transcript", "text"])
             .or_else(|| {
                 transcription["segments"].as_array().map(|segments| {
@@ -316,7 +316,7 @@ async fn translate_gigachat(
                 .send()
                 .await
                 .context("Не удалось получить токен GigaChat")?;
-            let value = json_response(response, "GigaChat OAuth").await?;
+            let value = json_response(response, "Авторизация GigaChat").await?;
             let token = first_string(&value, &["access_token"])
                 .context("GigaChat не вернул токен доступа")?;
             *cached = Some((key.clone(), token.clone(), Instant::now() + Duration::from_secs(25 * 60)));
@@ -351,7 +351,7 @@ async fn translate_gigachat(
         .send()
         .await
         .context("Запрос перевода GigaChat не выполнен")?;
-    let value = json_response(response, "GigaChat translation").await?;
+    let value = json_response(response, "Перевод GigaChat").await?;
     let translated = value["choices"][0]["message"]["content"]
         .as_str()
         .unwrap_or("")
@@ -438,7 +438,7 @@ async fn translate_mymemory(
             .send()
             .await
             .context("Запрос MyMemory не выполнен")?;
-        let value = json_response(response, "MyMemory translation").await?;
+        let value = json_response(response, "Перевод MyMemory").await?;
         let status = value["responseStatus"]
             .as_i64()
             .or_else(|| value["responseStatus"].as_str()?.parse().ok())
@@ -451,7 +451,7 @@ async fn translate_mymemory(
             .as_str()
             .unwrap_or("")
             .trim();
-        ensure!(!result.is_empty(), "MyMemory returned no translation");
+        ensure!(!result.is_empty(), "MyMemory не вернул перевод");
         translated.push(result.to_owned());
     }
     Ok(translated.join(" "))
@@ -501,14 +501,10 @@ async fn synthesize_voicekit(
         }))
         .send()
         .await
-        .context("Voice Kit synthesis request failed")?;
-    let audio = response_bytes(response, "Voice Kit TTS").await?;
+        .context("Запрос озвучки Voice Kit не выполнен")?;
+    let audio = response_bytes(response, "Озвучка Voice Kit").await?;
     wav_to_pcm24k(&audio)
 }
-fn rhvoice_supports(language: &str) -> bool {
-    matches!(language_code(language).as_str(), "ru" | "en" | "pt" | "uk" | "pl" | "ka" | "tt" | "ky")
-}
-
 async fn synthesize_rhvoice(text: &str, language: &str) -> Result<Vec<u8>> {
     let locale = match language_code(language).as_str() {
         "ru" => "ru",
@@ -579,7 +575,7 @@ async fn response_bytes(response: reqwest::Response, service: &str) -> Result<Ve
         let detail = String::from_utf8_lossy(&body);
         bail!("{service} HTTP {status}: {}", detail.chars().take(220).collect::<String>());
     }
-    ensure!(!body.is_empty(), "{service} returned empty audio");
+    ensure!(!body.is_empty(), "{service}: сервер не вернул аудио");
     Ok(body.to_vec())
 }
 
