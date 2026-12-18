@@ -272,3 +272,17 @@ pub fn lang_name(s: &str) -> &str {
     }
 }
 include!("languages.rs");
+include!("languages_en.rs");
+
+pub fn lang_name_for(code: &str, language: Lang) -> &str {
+    let list = if language == Lang::En {
+        LANGUAGES_EN
+    } else {
+        LANGUAGES
+    };
+    match code {
+        "ru" if language == Lang::En => "Russian",
+        "en" if language == Lang::En => "English",
+        _ => list.iter().find(|entry| entry.0 == code).map_or(code, |entry| entry.1),
+    }
+}
