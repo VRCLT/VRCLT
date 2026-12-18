@@ -1,6 +1,6 @@
 # VRCLT settings. User keys stay in %LOCALAPPDATA%\\vrclt\\config.yaml.
 provider: voicekit
-config_version: 3
+config_version: 4
 
 stt:
   provider: voicekit          # voicekit (cloud) | vosk (offline, Russian/English)
