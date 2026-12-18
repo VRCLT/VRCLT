@@ -498,11 +498,6 @@ pub(crate) fn frame_processor<'a>(
         .transpose()?;
     // Sound below this never opens the gate, so the GPU filter may change its delay
     // there. The source gate hands over plain silence for whatever it rejects.
-    let calm = if source_gate.is_some() {
-        f32::MIN_POSITIVE
-    } else {
-        threshold * 0.4
-    };
     let echo_factor = cfg.n("/audio/echo_guard_multiplier", 4.).max(1.) as f32;
     let barge = cfg.n("/audio/echo_guard_barge_in_multiplier", 3.) as f32;
     let mut last_voice = None::<Instant>;
