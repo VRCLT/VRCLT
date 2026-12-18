@@ -12,7 +12,6 @@ mod setup;
 mod theme;
 mod ui;
 mod update;
-mod voices;
 mod vr;
 
 use eframe::egui::{IconData, ViewportBuilder};
