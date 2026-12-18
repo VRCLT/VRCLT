@@ -255,7 +255,7 @@ impl Config {
                 .split(['-', '_'])
                 .next()
                 .unwrap_or(""),
-            "ru" | "en" | "pt" | "uk" | "pl" | "ka" | "tt" | "ky"
+            "ru" | "en" | "pt" | "uk" | "pl" | "ka" | "tt" | "ky" | "eo" | "mk" | "sq"
         )
     }
     pub fn voicekit_tts_supports(language: &str) -> bool {
