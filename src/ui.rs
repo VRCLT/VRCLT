@@ -947,10 +947,10 @@ impl Studio {
                     self.key_editor(ui, "nvidia");
                 }
                 hint(ui, l.t(
-                    "Magpie не поддерживает русский. Для русского оставь Auto или Voice Kit. Бесплатность и доступность hosted Magpie зависят от NVIDIA-аккаунта и квот; это не гарантированный безлимитный сервис.",
-                    "Magpie does not support Russian. Keep Auto or Voice Kit for Russian. Hosted Magpie availability and free quota depend on your NVIDIA account; it is not guaranteed to be unlimited or free.",
-                    "Magpie はロシア語に対応していません。ロシア語には Auto または Voice Kit を使用してください。Hosted Magpie の利用可否と無料枠は NVIDIA アカウントに依存します。",
-                    "Magpie 不支持俄语。俄语请使用 Auto 或 Voice Kit。Hosted Magpie 的可用性和免费额度取决于 NVIDIA 账户，不保证无限或免费。",
+                    "Magpie не поддерживает русский. Для русского оставь Auto или Voice Kit. Для языков вне списков Voice Kit и Magpie синтез не гарантирован — останется текст. Бесплатность hosted Magpie зависит от NVIDIA-аккаунта и квот.",
+                    "Magpie does not support Russian. Keep Auto or Voice Kit for Russian. Targets outside the Voice Kit and Magpie language lists remain text-only. Hosted Magpie access and free quota depend on your NVIDIA account.",
+                    "Magpie はロシア語に対応していません。ロシア語には Auto または Voice Kit を使用してください。両サービスの対象外の言語はテキストのみです。Hosted Magpie の利用可否と無料枠は NVIDIA アカウントに依存します。",
+                    "Magpie 不支持俄语。俄语请使用 Auto 或 Voice Kit。Voice Kit 和 Magpie 语言列表之外的目标语言仅显示文本。Hosted Magpie 的可用性和免费额度取决于 NVIDIA 账户。",
                 ));
                 self.edit(
                     ui,
