@@ -1411,9 +1411,6 @@ impl Studio {
                 ctx.request_repaint_after(Duration::from_millis(220));
             }
             self.change_monitor(monitor);
-            if self.cable() == Cable::Ready && self.cfg.b("/outbound/text_only") {
-                hint(ui, l.text_only_audio_hint());
-            }
         }
     }
     fn lane_status(&mut self, ui: &mut Ui, i: usize) {
@@ -1450,12 +1447,6 @@ impl Studio {
                 Phase::Connecting => l.t("엔진 연결 중", "Connecting", "接続中", "正在连接"),
                 Phase::Live => l.t("엔진 연결됨", "Connected", "接続済み", "已连接"),
                 Phase::Retry => l.t("재연결 중", "Reconnecting", "再接続中", "重新连接中"),
-                _ if lane.as_ref().is_some_and(|l| !l.translating) => l.t(
-                    "VB-CABLE로 원래 목소리 전달",
-                    "Original microphone to VB-CABLE",
-                    "元の音声を VB-CABLE へ送信",
-                    "原声传至 VB-CABLE",
-                ),
                 _ => l.t("음성 대기", "Listening", "音声待機中", "等待语音"),
             })
             .size(14.)
