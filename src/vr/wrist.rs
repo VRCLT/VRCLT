@@ -685,7 +685,7 @@ mod tests {
     fn watch_targets_match_their_drawn_bounds_on_every_page() {
         let mut menu = Menu::default();
         menu.names = (1..=7).map(|i| format!("Mic {i}")).collect();
-        for lang in [Lang::Ko, Lang::En, Lang::Ja, Lang::Zh] {
+        for lang in [Lang::Ru, Lang::En] {
             for screen in [
                 Screen::Live,
                 Screen::Settings,
@@ -731,11 +731,11 @@ mod tests {
             menu.press(Command::Open(Screen::Voice { page: 0 }), &v, dashboard);
             let target = |m: &Menu, x: f32, y: f32| {
                 if dashboard {
-                    super::super::dashboard::layout(m, &v, Lang::Ko)
+                    super::super::dashboard::layout(m, &v, Lang::Ru)
                         .target_pixel(x + 232., y + 29.)
                         .map(|(_, cmd)| cmd.clone())
                 } else {
-                    Layout::build(m, &v, Lang::Ko)
+                    Layout::build(m, &v, Lang::Ru)
                         .target_pixel(x, y)
                         .map(|(_, cmd)| cmd.clone())
                 }
@@ -763,7 +763,7 @@ mod tests {
         let mut menu = Menu::default();
         let mut v = view();
         v.cfg.data["provider"] = "voicekit".into();
-        let layout = Layout::build(&menu, &v, Lang::Ko);
+        let layout = Layout::build(&menu, &v, Lang::Ru);
         let at = |x: f32, y: f32| {
             layout
                 .hit(x / WIDTH as f32, 1. - y / HEIGHT as f32)
@@ -790,7 +790,7 @@ mod tests {
             list.iter()
                 .all(|code| crate::provider::supports_target("voicekit", code))
         );
-        let picker = Layout::build(&menu, &v, Lang::Ko);
+        let picker = Layout::build(&menu, &v, Lang::Ru);
         let cmd = picker
             .hit(100. / WIDTH as f32, 1. - 185. / HEIGHT as f32)
             .unwrap()
