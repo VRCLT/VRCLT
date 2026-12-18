@@ -1372,7 +1372,7 @@ impl Studio {
                         if crate::provider::supports_target(self.cfg.engine(inbound), code)
                             && !["ko", "en", "ja", "zh-Hans", "zh-Hant"].contains(&code)
                         {
-                            ui.selectable_value(&mut current, code.into(), named(lang_name(code)));
+                            ui.selectable_value(&mut current, code.into(), named(lang_name_for(code, l)));
                         }
                     }
                 });
