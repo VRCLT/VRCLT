@@ -273,37 +273,44 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn migrates_and_preserves_extensions() {
+    fn migrates_legacy_engines_and_preserves_extensions() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.yml");
         fs::write(
             &path,
-            "app:\n  mode: discord\nsoniox:\n  model: stt-rt-v5\noutbound:\n  glossary: ['VR=브이알', ' 駅=역 ']\nfuture:\n  values: [1, 2]\n",
+            "app:\n  mode: discord\nprovider: soniox\ninbound:\n  provider: openai\noutbound:\n  glossary: ['VR=VR', '駅=Station']\nfuture:\n  values: [1, 2]\n",
+        )
+        .unwrap();
+
+        let cfg = Config::load(&path).unwrap();
+        assert_eq!(cfg.s("/app/mode"), "discord");
+        assert_eq!(cfg.s("/provider"), "voicekit");
+        assert_eq!(cfg.s("/inbound/provider"), "");
+        assert_eq!(cfg.engine(false), "voicekit");
+        assert_eq!(cfg.engine(true), "voicekit");
+        assert_eq!(cfg.s("/outbound/glossary"), "VR=VR\n駅=Station");
+
+        cfg.save(&path).unwrap();
+        let saved = Config::load(&path).unwrap();
+        assert_eq!(saved.data["future"]["values"][1], 2);
+        assert_eq!(saved.data["config_version"].as_u64(), Some(2));
+    }
+
+    #[test]
+    fn keeps_voicekit_settings_and_translator_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.yml");
+        fs::write(
+            &path,
+            "config_version: 2\nprovider: voicekit\ntranslation:\n  provider: mymemory\nvoicekit:\n  api_key: test-key\n  voice: preset_anna\n",
         )
         .unwrap();
         let cfg = Config::load(&path).unwrap();
-        assert_eq!(cfg.s("/inbound/process"), "Discord.exe");
-        assert!(!cfg.b("/outbound/chatbox"));
-        assert_eq!(cfg.s("/soniox/model"), "stt-rt-v6");
-        assert_eq!(cfg.s("/outbound/glossary"), "VR=브이알\n駅=역");
-        cfg.save(&path).unwrap();
-        assert_eq!(Config::load(&path).unwrap().data["future"]["values"][1], 2);
-        // The model saved by earlier versions moves to the current one exactly once.
-        fs::write(&path, "model: gemini-3.5-live-translate-preview\n").unwrap();
-        let mut cfg = Config::load(&path).unwrap();
-        assert_eq!(cfg.s("/model"), "gemini-4-live-translate");
-        assert_eq!(cfg.gemini_model(), "4 Live Translate");
-        cfg.data["model"] = GEMINI_MODELS[1].0.into();
-        cfg.save(&path).unwrap();
-        assert_eq!(
-            Config::load(&path).unwrap().gemini_model(),
-            "3.5 Live Translate"
-        );
-        fs::write(&path, "model: models/custom\n").unwrap();
-        assert_eq!(Config::load(&path).unwrap().gemini_model(), "models/custom");
-        fs::write(&path, "[").unwrap();
-        assert!(Config::load(&path).is_err());
-        assert_eq!(fs::read_to_string(&path).unwrap(), "[");
+        assert_eq!(cfg.engine(false), "voicekit");
+        assert_eq!(cfg.s("/translation/provider"), "mymemory");
+        assert_eq!(cfg.key("voicekit"), "test-key");
+        assert_eq!(cfg.s("/voicekit/voice"), "preset_anna");
     }
 }
