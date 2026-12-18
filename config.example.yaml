@@ -1,5 +1,4 @@
 # VRCLT settings. User keys stay in %LOCALAPPDATA%\\vrclt\\config.yaml.
-provider: voicekit
 config_version: 4
 
 stt:
