@@ -13,7 +13,6 @@ pub enum Command {
     Session,
     Target(bool, String),
     Interface(&'static str),
-    SpeakerContext,
     SpeechFilter(bool),
     Nemotron(bool),
     Lane(usize),
