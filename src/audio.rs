@@ -15,10 +15,10 @@ use std::{
 };
 use wasapi::*;
 pub mod mic_search;
-pub mod reuse;
+pub mod voice_sample;
+pub mod local_asr;
 mod source_gate;
 mod speech;
-pub mod voice_sample;
 
 struct ComApartment;
 impl ComApartment {
@@ -168,9 +168,9 @@ fn device(dir: Direction, want: &str) -> Result<Device> {
         return Ok(d);
     }
     if automatic {
-        bail!("No microphone available");
+        bail!("Микрофон не найден");
     }
-    bail!("Audio device unavailable: {want}")
+    bail!("Аудиоустройство недоступно: {want}")
 }
 fn init(client: &mut AudioClient, dir: Direction, rate: usize) -> Result<()> {
     init_format(
@@ -364,7 +364,7 @@ pub fn capture(
             Err(_) if cfg.b("/inbound/allow_system_audio") => {
                 device(Direction::Render, "")?.get_iaudioclient()?
             }
-            Err(e) => return Err(e).context("Per-application audio capture"),
+            Err(e) => return Err(e).context("Захват звука выбранного приложения"),
         }
     } else {
         device(Direction::Capture, cfg.s("/outbound/mic_device"))?.get_iaudioclient()?
@@ -399,12 +399,8 @@ pub fn capture(
                 break;
             }
         }
-        let gpu_wanted = lane.translating
-            && lane.speech_filter.load(Ordering::Relaxed)
-            && lane.nemotron.load(Ordering::Relaxed);
         let idle = last_packet.elapsed();
-        let draining = (gpu_wanted && idle < Duration::from_secs(3))
-            || (drain_detector && idle < Duration::from_secs(1));
+        let draining = drain_detector && idle < Duration::from_secs(1);
         let signalled = event
             .wait_for_event(if draining { 16 } else { 100 })
             .is_ok();
@@ -450,17 +446,6 @@ pub fn capture(
                 used = 0;
                 process_frame(&mut frame)?;
                 next_silence += Duration::from_millis(16);
-            }
-        } else if !received && lane.translating {
-            // WASAPI loopback can remain completely silent during model setup
-            // or while the user changes the selection. Poll only until it settles.
-            let poll = match *lane.gpu_filter.lock() {
-                reuse::Status::Idle => gpu_wanted,
-                reuse::Status::Preparing => true,
-                _ => !gpu_wanted,
-            };
-            if poll {
-                process_frame(&mut [0; FRAME])?;
             }
         }
     }
@@ -513,19 +498,10 @@ pub(crate) fn frame_processor<'a>(
         .transpose()?;
     // Sound below this never opens the gate, so the GPU filter may change its delay
     // there. The source gate hands over plain silence for whatever it rejects.
-    let calm = if source_gate.is_some() {
-        f32::MIN_POSITIVE
-    } else {
-        threshold * 0.4
-    };
     let echo_factor = cfg.n("/audio/echo_guard_multiplier", 4.).max(1.) as f32;
     let barge = cfg.n("/audio/echo_guard_barge_in_multiplier", 3.) as f32;
     let mut last_voice = None::<Instant>;
     let mut own_voice = None::<Instant>;
-    let mut gpu_requested = false;
-    let mut was_gpu = false;
-    let mut gpu = None;
-    *lane.gpu_filter.lock() = reuse::Status::Idle;
     Ok(move |frame: &mut [i16; FRAME]| -> Result<()> {
         let level = rms(frame);
         lane.level.store(level as u32, Ordering::Relaxed);
@@ -551,64 +527,8 @@ pub(crate) fn frame_processor<'a>(
             last_voice = None;
             onset = Default::default();
         }
-        let requested = enabled && lane.nemotron.load(Ordering::Relaxed);
-        if requested != gpu_requested {
-            gpu_requested = requested;
-            gpu = None;
-            let status = if requested {
-                match reuse::Gpu::start() {
-                    Ok(worker) => {
-                        gpu = Some(worker);
-                        reuse::Status::Preparing
-                    }
-                    Err(e) => reuse::Status::Fallback(e.to_string()),
-                }
-            } else {
-                reuse::Status::Idle
-            };
-            *lane.gpu_filter.lock() = status;
-            lane.repaint();
-        }
-        let output = if let Some(g) = &mut gpu {
-            match g.process(frame, calm) {
-                Ok(mode) => mode,
-                Err(e) => {
-                    *lane.gpu_filter.lock() = reuse::Status::Fallback(e.to_string());
-                    lane.repaint();
-                    gpu = None;
-                    reuse::Output::Preparing
-                }
-            }
-        } else {
-            reuse::Output::Preparing
-        };
-        let aligned = output != reuse::Output::Preparing;
-        let active = output == reuse::Output::Restored;
-        if aligned != was_gpu {
-            was_gpu = aligned;
-            preroll.clear();
-            last_voice = None;
-            onset = Default::default();
-        }
-        if aligned {
-            let mut status = lane.gpu_filter.lock();
-            let next = if active {
-                reuse::Status::Active
-            } else {
-                reuse::Status::Assisted
-            };
-            if *status != next {
-                *status = next;
-                lane.repaint();
-            }
-        }
-        let gate_level = if aligned {
-            gpu.as_ref().unwrap().source_level()
-        } else {
-            input_level
-        };
+        let gate_level = input_level;
         let voice_energy = match &mut focus {
-            _ if active => true,
             Some(filter) => filter.process(frame)?,
             None => true,
         };
@@ -762,7 +682,7 @@ mod tests {
         let env = devices()?;
         let name = env
             .passthrough_output("unrelated saved output")
-            .context("No active VB-CABLE pair")?;
+            .context("Не найдена активная пара VB-CABLE")?;
         let _com = ComApartment::open()?;
         let endpoint = device(Direction::Render, name)?;
         anyhow::ensure!(vb_cable_endpoint(&endpoint, &endpoint.get_friendlyname()?));
@@ -781,7 +701,7 @@ mod tests {
             let drained = queue.samples.lock().is_empty();
             queue.close();
             worker.join().unwrap()?;
-            anyhow::ensure!(drained, "VB-CABLE did not consume the audio");
+            anyhow::ensure!(drained, "VB-CABLE не принял аудиоданные");
             Ok(())
         })
     }

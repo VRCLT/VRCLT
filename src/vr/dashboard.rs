@@ -33,32 +33,6 @@ pub fn configure(ov: &openvr_sys::VR_IVROverlay_FnTable, handle: u64) -> anyhow:
     }
 }
 
-pub fn filter_status(screen: Screen, v: &View, l: Lang) -> Option<&'static str> {
-    let inbound = match screen {
-        Screen::Microphones => false,
-        Screen::Captions => true,
-        _ => return None,
-    };
-    let lane = v.routes[usize::from(inbound)].as_ref()?;
-    use crate::audio::reuse::Status;
-    match &*lane.gpu_filter.lock() {
-        Status::Preparing => Some(l.t("GPU 준비 중", "Preparing GPU", "GPU 準備中", "GPU 准备中")),
-        Status::Assisted => Some(l.t(
-            "GPU 혼잡 / CPU 보조",
-            "GPU busy / CPU assist",
-            "GPU 混雑 / CPU 補助",
-            "GPU 繁忙 / CPU 辅助",
-        )),
-        Status::Fallback(_) => Some(l.t(
-            "CPU 필터로 전환",
-            "Using CPU fallback",
-            "CPU フィルターに切替",
-            "已切换至 CPU",
-        )),
-        _ => None,
-    }
-}
-
 #[derive(Default)]
 pub struct Pointer {
     pixel: Option<(f32, f32)>,
@@ -224,35 +198,14 @@ pub fn layout(menu: &Menu, v: &View, l: Lang) -> Layout {
         if matches!(screen, Screen::Microphones | Screen::Captions) {
             let inbound = screen == Screen::Captions;
             let enabled = v.cfg.b(Config::speech_filter_path(inbound));
-            let gpu = v.cfg.b(Config::nemotron_path(inbound));
             ui.button(
-                r(256, 420, 320, 52),
+                r(256, 420, 672, 52),
                 PAPER,
                 Some(LINE),
                 Command::SpeechFilter(inbound),
             );
-            ui.label(r(272, 420, 220, 52), l.speech_filter(), 25, true, TEXT);
-            ui.toggle(506, 431, enabled, if inbound { MINT } else { SKY });
-            ui.surface(
-                r(586, 420, 342, 52),
-                10,
-                PAPER,
-                Some(LINE),
-                enabled.then_some(Command::Nemotron(inbound)),
-            );
-            ui.center(
-                r(594, 420, 326, 52),
-                if !enabled {
-                    l.original_audio()
-                } else if gpu {
-                    filter_status(screen, v, l).unwrap_or("Nemotron RE-USE (GPU)")
-                } else {
-                    "DeepFilterNet3 (CPU)"
-                },
-                25,
-                true,
-                if enabled { TEXT } else { MUTE },
-            );
+            ui.label(r(272, 420, 520, 52), "Фильтр DeepFilterNet3 (CPU)", 25, true, TEXT);
+            ui.toggle(866, 431, enabled, if inbound { MINT } else { SKY });
         }
         if screen == Screen::Placement && menu.edit.is_some() {
             let hint = if menu.edit == Some(Panel::Captions) {

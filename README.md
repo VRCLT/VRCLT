@@ -5,83 +5,76 @@
   <img src="docs/brand/logo-light.svg" width="280" alt="VRCLT">
 </picture>
 
-**Live two-way voice translation for VRChat and Discord**
+**Перевод голоса для VRChat и Discord**
 
-[![Release](https://img.shields.io/github/v/release/VRCLT/VRCLT?label=release&color=2ea8e6)](https://github.com/VRCLT/VRCLT/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/VRCLT/VRCLT/total?color=2ea8e6)](https://github.com/VRCLT/VRCLT/releases)
-[![Build](https://github.com/VRCLT/VRCLT/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/VRCLT/VRCLT/actions/workflows/build.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-2ea8e6)](LICENSE)
-[![Windows x64](https://img.shields.io/badge/Windows-x64-2ea8e6)](https://github.com/VRCLT/VRCLT/releases/latest)
-[![Stars](https://img.shields.io/github/stars/VRCLT/VRCLT?style=flat&color=2ea8e6)](https://github.com/VRCLT/VRCLT/stargazers)
+[![Сборка](https://img.shields.io/github/actions/workflow/status/hellpr1ck/VRCLT_RU/build.yml?branch=main&label=build)](https://github.com/hellpr1ck/VRCLT_RU/actions)
+[![Лицензия MIT](https://img.shields.io/badge/license-MIT-2ea8e6)](LICENSE)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-2ea8e6)](https://github.com/hellpr1ck/VRCLT_RU/releases)
 
-[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows-x64%20EXE%20%2F%20ZIP-192C3D?style=for-the-badge)](https://github.com/VRCLT/VRCLT/releases/latest)
+[Скачать для Windows](https://github.com/hellpr1ck/VRCLT_RU/releases/latest) · [Инструкции](https://github.com/hellpr1ck/VRCLT_RU/wiki) · [Изменения](CHANGELOG.md)
 
-[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
-
-[Website](https://vrclt.github.io/) · [Guides](https://github.com/VRCLT/VRCLT/wiki) · [Release notes](https://github.com/VRCLT/VRCLT/releases/latest) · [Changelog](CHANGELOG.md)
-
-![VRCLT console](docs/images/native-console-en.png)
+![Консоль VRCLT](docs/images/native-console-en.png)
 
 </div>
 
 # VRCLT
 
-Live translation for VRChat and Discord on Windows. Speak into your microphone, read what other people say, and control both directions from a single native console.
+Программа для двустороннего перевода речи в VRChat и Discord. Перевод вашей речи отправляется как голос через VB-CABLE и как текст в чат VRChat. Речь собеседников выводится субтитрами на компьютере и в SteamVR.
 
-## What it does
+## Подключения
 
-- **Your voice in their language.** Speak into the microphone and the translation goes out as a voice through VB-CABLE and as text in the VRChat chatbox.
-- **Their words as captions.** What other people say appears as translated captions in the console, in a click-through desktop window and inside SteamVR.
-- **Controls inside the headset.** A wrist menu and a SteamVR dashboard change languages and settings without taking the headset off.
-- **Four engines, your own key.** Soniox, Gemini 4 Live Translate, Qwen LiveTranslate or GPT (OpenAI Realtime). The app is free; the provider you choose bills the translation.
-- **Updates itself.** New stable releases are installed when you quit.
+| Сервис | Назначение | Бесплатный режим |
+|---|---|---|
+| [Voice Kit](https://ttsapi.ru/account) | Распознавание речи и TTS | 150 минут STT и 5 000 символов TTS в месяц; без потоковой обработки |
+| [GigaChat API](https://developers.sber.ru/studio/) | Перевод текста | Freemium для физлиц: 250 млн токенов в год для Lite (`GigaChat-2`); один поток, личное использование. Требуется [сертификат Минцифры](https://developers.sber.ru/docs/ru/gigachat/certificates) |
+| [MyMemory](https://mymemory.translated.net/doc/usagelimits.php) | Резервный перевод | Без ключа, до 5 000 символов в сутки анонимно |
 
-## Translation engines
+**Рекомендуемая облачная связка:** Voice Kit → GigaChat → RHVoice. Voice Kit распознаёт короткие фразы, GigaChat переводит их, RHVoice озвучивает результат локально.
 
-| Engine | Good for | API key |
-| --- | --- | --- |
-| Soniox | Speaker-labeled captions and a voice cloned from your own | [console.soniox.com](https://console.soniox.com/) |
-| Gemini 4 Live Translate | Starting within the free tier | [aistudio.google.com](https://aistudio.google.com/apikey) |
-| Qwen LiveTranslate | Alibaba Cloud Model Studio accounts | [alibabacloud.com](https://www.alibabacloud.com/product/modelstudio) |
-| GPT (OpenAI Realtime) | OpenAI accounts | [platform.openai.com](https://platform.openai.com/api-keys) |
+## Полностью локальный режим
 
-## Quick start
+Для работы без отправки аудио и текста в облачные сервисы выберите:
 
-1. Close the previous version and run the Windows x64 EXE. The ZIP contains the same executable at `vrclt/vrclt.exe`. Both read your existing settings and keys from `%LOCALAPPDATA%\vrclt\config.yaml`.
-2. Open **Connections**, choose a translation engine and enter your provider API key. We recommend **Soniox** for speaker-labeled conversations and **Gemini 4 Live Translate** for its free tier. **Qwen** and **GPT (OpenAI Realtime)** are also available. Each provider sets its rates and limits.
-3. Select your microphone, the app to caption and the target languages. The **Setup checklist** shows the detected devices and opens **Auto setup**. Select **Start** to translate.
+- **STT:** Vosk Small — локальное распознавание русского или английского. Модель загружается один раз: 40–45 МБ на диске и около 300 МБ ОЗУ на каждый активный язык.
+- **Перевод:** Argos Translate — автономный перевод. Нужны Python-пакет `argostranslate` и модели для выбранной пары языков. Для двустороннего RU/EN установи обе пары:
+- **TTS:** RHVoice — локальная озвучка через Windows SAPI5. Нужно установить RHVoice и голоса нужных языков.
 
-From 2.1, VRCLT downloads stable updates and installs them when you quit. Open **Updates** at the bottom of the console to check manually, restart immediately or turn automatic updates off.
+Для установки в PowerShell:
+```powershell
+python -m pip install argostranslate
+argospm update
+argospm install translate-ru_en
+argospm install translate-en_ru
+```
 
-If Windows reports a missing VCRUNTIME or MSVCP DLL, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+После установки моделей и голосов эта связка работает без сетевых запросов и не требует GPU. Vosk пока поддерживает в приложении только русский и английский; доступность перевода Argos зависит от установленных языковых пар.
 
-## Voice and text
+## Быстрый запуск
 
-Text mode sends microphone translations to the VRChat chatbox through OSC. With VB-CABLE connected, your original microphone continues through the cable in text mode and while **Translate my voice** is off. Incoming captions and text mode work without VB-CABLE. For translated voice, select CABLE Input as the output and CABLE Output in the receiving app. The console can also play your translated voice through your headphones and adjust its volume.
+1. Установите VB-CABLE, если нужна передача переведённой речи в VRChat.
+2. Откройте **Подключения** и выберите STT, переводчик и озвучку.
+3. Для GigaChat установите корневой сертификат Минцифры и введите ключ. Для локального режима заранее установите Argos/RHVoice.
+4. Выберите микрофон, приложение для субтитров и языки перевода. Нажмите **Начать**.
 
-## Captions and SteamVR
+Для VRChat выберите **CABLE Input** как устройство вывода переведённой речи, а **CABLE Output** — как микрофон в настройках VRChat. Текстовый перевод и субтитры работают без VB-CABLE.
 
-Show the original above a translation, change the font size or clear the conversation. The desktop caption window supports click-through. In SteamVR, look at your wrist to open the controls, grab a panel to move it, or drag a lower corner of the caption panel to resize it. Manage automatic startup under **SteamVR Settings → Startup / Shutdown → Choose Startup Overlay Apps**.
+## VR-интерфейс
 
-![SteamVR](docs/images/native-steamvr-dashboard-en.png)
+В SteamVR доступны панель управления, меню на запястье и субтитры поверх игры. Панели можно перемещать и изменять их размер. Перевод также поддерживает отправку текста через VRChat OSC Chatbox.
 
-## Audio options
+## Шумоподавление
 
-For additional noise reduction, choose DeepFilterNet3 (CPU) or optional Nemotron RE-USE (GPU) per input. The GPU model downloads on first use. Soniox also supports recording a voice sample and choosing a saved voice.
+Дополнительно можно включить DeepFilterNet3 на CPU. По умолчанию обработка речи не требует отдельной тяжёлой модели на GPU.
 
-## Build
+## Сборка
 
-Windows x64 builds use Rust stable MSVC, Visual Studio C++ tools, CMake and libclang.
+Нужны Rust stable MSVC, Visual Studio C++ Build Tools, CMake и libclang.
 
 ```powershell
 ./scripts/build_native.ps1 -Test
 ./scripts/package_release.ps1 -SkipBuild
 ```
 
-## Contributing
+## Лицензия
 
-Bug reports and ideas are welcome in [Issues](https://github.com/VRCLT/VRCLT/issues). For code, open a pull request into `main`: CI checks formatting with `cargo fmt --all --check` and runs the Windows test build. The [development guide](https://github.com/VRCLT/VRCLT/wiki/Development) and [docs/RELEASING.md](docs/RELEASING.md) describe the setup and the release flow.
-
-## License
-
-[MIT](LICENSE). Third-party notices are in [licenses](licenses). VRCLT is an independent project and is not affiliated with VRChat, Discord or Valve.
+[MIT](LICENSE). Лицензии сторонних компонентов находятся в [licenses](licenses). VRCLT — независимый проект, не связанный с VRChat, Discord или Valve.

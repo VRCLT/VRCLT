@@ -7,13 +7,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const ENGINES: [&str; 4] = ["gemini", "qwen", "openai", "soniox"];
-/// Selectable Gemini translation models, newest (the default) first.
-pub const GEMINI_MODELS: [(&str, &str); 2] = [
-    ("gemini-4-live-translate", "4 Live Translate"),
-    ("gemini-3.5-live-translate-preview", "3.5 Live Translate"),
-];
-
 #[derive(Clone)]
 pub struct Config {
     pub data: Value,
@@ -39,13 +32,6 @@ impl Config {
     pub fn voice_volume(&self) -> i32 {
         (self.n("/outbound/tts_gain", 1.).clamp(0., 2.) * 100.).round() as i32
     }
-    pub fn nemotron_path(inbound: bool) -> &'static str {
-        if inbound {
-            "/inbound/nemotron_reuse"
-        } else {
-            "/outbound/nemotron_reuse"
-        }
-    }
     pub fn speech_filter_path(inbound: bool) -> &'static str {
         if inbound {
             "/inbound/speech_filter"
@@ -67,13 +53,15 @@ impl Config {
             "/dashboard/translation_on"
         }
     }
-    /// The interface language: the saved one, or else the system's.
-    pub fn lang(&self, locale: &str) -> Lang {
-        Lang::new(or(self.s("/ui/lang"), locale))
+    /// Russian is the default interface language; English is the only alternative.
+    pub fn lang(&self, _locale: &str) -> Lang {
+        Lang::new(or(self.s("/ui/lang"), "ru"))
+    }
+    pub fn source_path(inbound: bool) -> &'static str {
+        if inbound { "/inbound/source_language" } else { "/outbound/source_language" }
     }
     pub fn load(path: &Path) -> Result<Self> {
         let mut cfg = Self::default();
-        let current = cfg.data["config_version"].clone();
         let contents = match fs::read_to_string(path) {
             Ok(s) => s,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(cfg),
@@ -84,12 +72,12 @@ impl Config {
             anyhow::anyhow!("Invalid YAML (line {line})")
         })?;
         if !saved.is_object() {
-            bail!("Expected a YAML mapping");
+            bail!("Ожидался объект настроек YAML");
         }
         let version = saved["config_version"].as_u64().unwrap_or(0);
         for key in cfg.data.as_object().unwrap().keys() {
             if cfg.data[key].is_object() && saved.get(key).is_some_and(|v| !v.is_object()) {
-                bail!("Invalid settings section: {key}");
+                bail!("Неверный раздел настроек: {key}");
             }
         }
         merge(&mut cfg.data, saved.clone());
@@ -105,15 +93,68 @@ impl Config {
                 cfg = merged;
             }
         }
-        if cfg.s("/soniox/model") == "stt-rt-v5" {
-            cfg.data["soniox"]["model"] = "stt-rt-v6".into();
+        // Version 4 removes obsolete engines and introduces separate STT,
+        // translation and TTS selectors. Older Voice Kit/MyMemory preferences survive.
+        if version < 4 {
+            if cfg.s("/translation/provider").starts_with("nvidia") {
+                cfg.data["translation"]["provider"] = "gigachat".into();
+            }
+            if !["gigachat", "gigachat_fallback", "mymemory", "argos"]
+                .contains(&cfg.s("/translation/provider"))
+            {
+                cfg.data["translation"]["provider"] = "gigachat".into();
+            }
+            if !["voicekit", "vosk"].contains(&cfg.s("/stt/provider")) {
+                cfg.data["stt"]["provider"] = "voicekit".into();
+            }
+            cfg.data["tts"]["provider"] = "rhvoice".into();
+            if cfg.s("/ui/lang") != "en" {
+                cfg.data["ui"]["lang"] = "ru".into();
+            }
+            let local_stt = cfg.s("/stt/provider") == "vosk";
+            let outbound_source = if local_stt && cfg.s("/outbound/source_language").is_empty() {
+                "ru".to_owned()
+            } else if local_stt {
+                cfg.s("/outbound/source_language").to_owned()
+            } else {
+                String::new()
+            };
+            let inbound_source = if local_stt && cfg.s("/inbound/source_language").is_empty() {
+                "en".to_owned()
+            } else if local_stt {
+                cfg.s("/inbound/source_language").to_owned()
+            } else {
+                String::new()
+            };
+            let outbound_target = if cfg.s("/outbound/target_language").is_empty() {
+                "en".to_owned()
+            } else { cfg.s("/outbound/target_language").to_owned() };
+            let inbound_target = if cfg.s("/inbound/target_language").is_empty() {
+                "ru".to_owned()
+            } else { cfg.s("/inbound/target_language").to_owned() };
+            cfg.data["outbound"]["source_language"] = outbound_source.into();
+            cfg.data["inbound"]["source_language"] = inbound_source.into();
+            cfg.data["outbound"]["target_language"] = outbound_target.into();
+            cfg.data["inbound"]["target_language"] = inbound_target.into();
+
+            if let Some(root) = cfg.data.as_object_mut() {
+                for key in ["provider", "nvidia", "api_key", "qwen", "openai", "soniox", "model"] {
+                    root.remove(key);
+                }
+            }
+            if let Some(inbound) = cfg.data["inbound"].as_object_mut() {
+                inbound.remove("provider");
+            }
+            for section in ["outbound", "inbound"] {
+                if let Some(settings) = cfg.data[section].as_object_mut() {
+                    settings.remove("nemotron_reuse");
+                }
+            }
+            if let Some(translation) = cfg.data["translation"].as_object_mut() {
+                translation.remove("mymemory_email");
+            }
         }
-        // Settings saved before 2.2 always carry the old default model, so move them
-        // to the current one once. Choosing the older model afterwards is kept.
-        if version < 1 && cfg.s("/model") == GEMINI_MODELS[1].0 {
-            cfg.data["model"] = GEMINI_MODELS[0].0.into();
-        }
-        cfg.data["config_version"] = current;
+        cfg.data["config_version"] = 4.into();
         if let Some(lines) = cfg.data["outbound"]["glossary"].as_array() {
             let terms = lines
                 .iter()
@@ -143,7 +184,7 @@ impl Config {
         file.write_all(serde_yaml_ng::to_string(&self.data)?.as_bytes())?;
         file.as_file().sync_all()?;
         file.persist(path)
-            .context("Could not replace configuration")?;
+            .context("Не удалось сохранить файл настроек")?;
         Ok(())
     }
     pub fn profile(&mut self, mode: &str) {
@@ -201,100 +242,100 @@ impl Config {
             self.b("/outbound/enabled") && self.b("/dashboard/translation_on")
         }
     }
-    pub fn engine(&self, inbound: bool) -> &str {
-        let p = self.s("/inbound/provider");
-        if inbound && ENGINES.contains(&p) {
-            return p;
+    pub fn engine(&self, _inbound: bool) -> &str { "voicekit" }
+    pub fn rhvoice_tts_supports(language: &str) -> bool {
+        let normalized = language.trim().to_ascii_lowercase().replace('_', "-");
+        if normalized == "pt-pt" {
+            return false;
         }
-        let p = self.s("/provider");
-        if ENGINES.contains(&p) { p } else { "gemini" }
+        matches!(
+            normalized.split('-').next().unwrap_or(""),
+            "ru" | "en" | "pt" | "uk" | "pl" | "ka" | "tt" | "ky" | "eo" | "mk" | "sq"
+        )
     }
-    /// A Soniox host such as `stt-rt` in the region the key belongs to.
-    pub fn soniox_host(&self, service: &str) -> String {
-        match self.s("/soniox/region") {
-            region @ ("eu" | "jp" | "in") => format!("{service}.{region}.soniox.com"),
-            _ => format!("{service}.soniox.com"),
-        }
-    }
-    /// The selected Gemini model as shown to the user; an unlisted id is shown as is.
-    pub fn gemini_model(&self) -> &str {
-        let model = self.s("/model");
-        GEMINI_MODELS
-            .iter()
-            .find(|m| m.0 == model)
-            .map_or(model, |m| m.1)
-    }
-    pub fn speaker_ids(&self, engine: &str) -> bool {
-        match engine {
-            "soniox" => true,
-            "qwen" => self
-                .s("/qwen/model")
+    pub fn voicekit_tts_supports(language: &str) -> bool {
+        matches!(
+            language
+                .trim()
                 .to_ascii_lowercase()
-                .split_once("qwen")
-                .and_then(|(_, m)| m.split_once("-livetranslate"))
-                .and_then(|(version, _)| version.split_once('.'))
-                .and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)))
-                .is_some_and(|version| version >= (3, 8)),
-            _ => false,
-        }
+                .split(['-', '_'])
+                .next()
+                .unwrap_or(""),
+            "ru" | "en" | "zh" | "ja" | "ko" | "de" | "es" | "fr" | "it"
+        )
     }
     pub fn key_path(p: &str) -> String {
-        if p == "gemini" {
-            "/api_key".into()
-        } else {
-            format!("/{p}/api_key")
-        }
+        format!("/{p}/api_key")
     }
     pub fn key(&self, p: &str) -> String {
         let saved = self.s(&Self::key_path(p));
         if !saved.is_empty() {
             return saved.into();
         }
-        env::var(match p {
-            "openai" => "OPENAI_API_KEY",
-            "soniox" => "SONIOX_API_KEY",
-            "qwen" => "DASHSCOPE_API_KEY",
-            _ => "GEMINI_API_KEY",
-        })
-        .unwrap_or_default()
-        .trim()
-        .into()
+        let variable = match p {
+            "voicekit" => "VOICEKIT_API_KEY",
+            "gigachat" => "GIGACHAT_API_KEY",
+            _ => return String::new(),
+        };
+        env::var(variable).unwrap_or_default().trim().into()
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn migrates_and_preserves_extensions() {
+    fn migrates_legacy_engines_and_preserves_extensions() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.yml");
         fs::write(
             &path,
-            "app:\n  mode: discord\nsoniox:\n  model: stt-rt-v5\noutbound:\n  glossary: ['VR=브이알', ' 駅=역 ']\nfuture:\n  values: [1, 2]\n",
+            "app:\n  mode: discord\nprovider: soniox\ninbound:\n  provider: openai\noutbound:\n  glossary: ['VR=VR', '駅=Station']\nfuture:\n  values: [1, 2]\n",
+        )
+        .unwrap();
+
+        let cfg = Config::load(&path).unwrap();
+        assert_eq!(cfg.s("/app/mode"), "discord");
+        assert!(cfg.data.get("provider").is_none());
+        assert_eq!(cfg.s("/inbound/provider"), "");
+        assert_eq!(cfg.engine(false), "voicekit");
+        assert_eq!(cfg.engine(true), "voicekit");
+        assert_eq!(cfg.s("/outbound/glossary"), "VR=VR\n駅=Station");
+
+        cfg.save(&path).unwrap();
+        let saved = Config::load(&path).unwrap();
+        assert_eq!(saved.data["future"]["values"][1], 2);
+        assert_eq!(saved.data["config_version"].as_u64(), Some(4));
+    }
+
+    #[test]
+    fn keeps_cloud_and_offline_provider_choices() {
+        let mut cfg = Config::default();
+        assert_eq!(cfg.lang("en-US"), Lang::Ru);
+        assert!(Config::voicekit_tts_supports("ru"));
+        assert!(!Config::voicekit_tts_supports("vi"));
+        assert_eq!(cfg.engine(false), "voicekit");
+        cfg.data["stt"]["provider"] = "vosk".into();
+        cfg.data["translation"]["provider"] = "argos".into();
+        cfg.data["tts"]["provider"] = "rhvoice".into();
+        assert_eq!(cfg.s("/stt/provider"), "vosk");
+        assert_eq!(cfg.s("/translation/provider"), "argos");
+        assert_eq!(cfg.s("/tts/provider"), "rhvoice");
+    }
+
+    #[test]
+    fn keeps_voicekit_settings_and_translator_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.yml");
+        fs::write(
+            &path,
+            "config_version: 2\nprovider: voicekit\ntranslation:\n  provider: mymemory\nvoicekit:\n  api_key: test-key\n  voice: preset_anna\n",
         )
         .unwrap();
         let cfg = Config::load(&path).unwrap();
-        assert_eq!(cfg.s("/inbound/process"), "Discord.exe");
-        assert!(!cfg.b("/outbound/chatbox"));
-        assert_eq!(cfg.s("/soniox/model"), "stt-rt-v6");
-        assert_eq!(cfg.s("/outbound/glossary"), "VR=브이알\n駅=역");
-        cfg.save(&path).unwrap();
-        assert_eq!(Config::load(&path).unwrap().data["future"]["values"][1], 2);
-        // The model saved by earlier versions moves to the current one exactly once.
-        fs::write(&path, "model: gemini-3.5-live-translate-preview\n").unwrap();
-        let mut cfg = Config::load(&path).unwrap();
-        assert_eq!(cfg.s("/model"), "gemini-4-live-translate");
-        assert_eq!(cfg.gemini_model(), "4 Live Translate");
-        cfg.data["model"] = GEMINI_MODELS[1].0.into();
-        cfg.save(&path).unwrap();
-        assert_eq!(
-            Config::load(&path).unwrap().gemini_model(),
-            "3.5 Live Translate"
-        );
-        fs::write(&path, "model: models/custom\n").unwrap();
-        assert_eq!(Config::load(&path).unwrap().gemini_model(), "models/custom");
-        fs::write(&path, "[").unwrap();
-        assert!(Config::load(&path).is_err());
-        assert_eq!(fs::read_to_string(&path).unwrap(), "[");
+        assert_eq!(cfg.engine(false), "voicekit");
+        assert_eq!(cfg.s("/translation/provider"), "mymemory");
+        assert_eq!(cfg.key("voicekit"), "test-key");
+        assert_eq!(cfg.s("/voicekit/voice"), "preset_anna");
     }
 }

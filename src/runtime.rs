@@ -322,8 +322,6 @@ pub struct Lane {
     pub rate: usize,
     pub translating: bool,
     pub speech_filter: AtomicBool,
-    pub nemotron: AtomicBool,
-    pub gpu_filter: Mutex<crate::audio::reuse::Status>,
     pub level: AtomicU32,
     pub wake: Notify,
     pub input: AudioQueue,
@@ -357,12 +355,10 @@ impl Lane {
             rate,
             translating,
             speech_filter: AtomicBool::new(false),
-            nemotron: AtomicBool::new(false),
-            gpu_filter: Mutex::default(),
             level: AtomicU32::new(0),
             wake: Notify::new(),
             input: AudioQueue::new(rate * 2 * 6),
-            tts: Arc::new(AudioQueue::new(24000 * 2 * 8)),
+            tts: Arc::new(AudioQueue::new(24000 * 2 * 45)),
             monitor: Mutex::default(),
             voice_volume: AtomicU32::new(100),
             last_voice: Mutex::default(),
@@ -606,11 +602,7 @@ impl Route {
             speak,
             passthrough,
         } = route;
-        let rate = if cfg.engine(inbound) == "openai" {
-            24000
-        } else {
-            16000
-        };
+        let rate = 16000;
         let mut lane = Lane::new(
             inbound,
             rate,
@@ -633,8 +625,6 @@ impl Route {
             cfg.b(Config::speech_filter_path(inbound)),
             Ordering::Relaxed,
         );
-        lane.nemotron
-            .store(cfg.b(Config::nemotron_path(inbound)), Ordering::Relaxed);
         let mut this = Self {
             lane: lane.clone(),
             tasks: Vec::new(),
@@ -690,7 +680,7 @@ impl Route {
             && !cfg.b("/outbound/text_only")
             && cfg.b("/outbound/voice_output")
             && !name.is_empty();
-        let queue = enabled.then(|| Arc::new(AudioQueue::new(24000 * 2 * 8)));
+        let queue = enabled.then(|| Arc::new(AudioQueue::new(24000 * 2 * 45)));
         self.lane.replace_monitor(queue.clone());
         self.workers.retain(|worker| !worker.is_finished());
         if let Some(q) = queue {

@@ -1,53 +1,21 @@
-# vrclt configuration example
-# Developer reference config. The standalone exe stores user settings in AppData.
-# Set VRCLT_CONFIG to an alternate YAML path to use a separate configuration.
-# Leave api_key empty to use the GEMINI_API_KEY environment variable instead.
-provider: gemini             # gemini | qwen | openai | soniox (BOTH pipelines)
-api_key: ""                  # Gemini API key (Google AI Studio)
-model: gemini-4-live-translate   # or gemini-3.5-live-translate-preview (previous model)
-config_version: 1            # written by the app; marks which upgrades already ran
+# VRCLT settings. User keys stay in %LOCALAPPDATA%\\vrclt\\config.yaml.
+config_version: 4
 
-qwen:                        # Alibaba Cloud Model Studio (DashScope) realtime
-  api_key: ""                # empty -> DASHSCOPE_API_KEY env var; keys are region-bound!
-  model: qwen3.8-livetranslate-flash-realtime  # auto source language + speaker IDs;
-                             # qwen3.5-livetranslate-flash-realtime still works
-  endpoint: intl             # intl (Singapore) | beijing (mainland China)
-  workspace_id: ""           # Model Studio workspace ID ({id}.<region>.maas domain).
-                             # REQUIRED for intl; beijing may leave it empty
-  base_url: ""               # advanced: full wss:// URL override
-  voice_clone: once          # server-side speaker-voice cloning (Gemini-style voice
-                             # replication): once (session start; low latency) |
-                             # always (per response; multi-speaker, slower) | off
-  voice: ""                  # when voice_clone is off: "" = model default voice,
-                             # or a pre-cloned voice ID (qwen-translate-vc-...)
+stt:
+  provider: voicekit          # voicekit (cloud) | vosk (offline, Russian/English)
 
-openai:                      # OpenAI realtime translation (/v1/realtime/translations)
-  api_key: ""                # empty -> OPENAI_API_KEY env var
-  model: gpt-realtime-translate   # speech-to-speech; ONE target language per session,
-                             # and it speaks only en es pt fr ja ru zh de ko hi id vi it
-  transcribe_model: gpt-realtime-whisper   # source ASR for OUTBOUND; the chatbox needs
-                             # it to print the original above the translation
-  inbound_transcribe_model: ""   # source ASR for SUBTITLES; "" = translation only
-                             # (both are billed per minute on top of the translation)
-  noise_reduction: near_field  # near_field (headset) | far_field (room mic) | "" = off
-                             # note: source_language is ignored - always auto-detected
+voicekit:
+  api_key: ""                 # VOICEKIT_API_KEY
+  voice: preset_anna
 
-soniox:                      # Soniox streaming speech recognition + translation
-  api_key: ""                # empty -> SONIOX_API_KEY env var
-  model: stt-rt-v6
-  tts_model: tts-rt-v2        # used only when translated voice is enabled
-  voice: Daniel             # stock voice name, or a cloned voice ID (a UUID;
-                             # Settings > Soniox voice > Clone voice creates one)
-                             # spoken languages are automatically identified for each direction
-                             # glossary source=target pairs are supported
-                             # speaker diarization is enabled; IDs are session-local
-  region: ""                 # "" = United States | eu | jp | in. A key works only in the region
-                             # of the project that issued it; a nearer region answers sooner
-  quick_endpoints: false     # true = finalize sentences sooner (Soniox's low-latency endpoint
-                             # settings); long speech is split into more, shorter sentences
-  keep_speaker_context: true # preserve the session/IDs through short pauses
-  speaker_context_idle_sec: 60.0 # disconnect after this much silence even in keep mode;
-                                # connected silence is billed; reconnect resets IDs
+gigachat:
+  api_key: ""                 # GIGACHAT_API_KEY; Authorization Key from Sber
+
+translation:
+  provider: gigachat          # gigachat | gigachat_fallback | mymemory | argos
+
+tts:
+  provider: rhvoice           # rhvoice (offline Windows SAPI) | voicekit
 
 app:
   mode: vrchat                 # vrchat | discord | custom; override with: VRCLT.exe run --app vrchat
@@ -98,13 +66,11 @@ hotkeys:                       # Windows global hotkeys for PC/desktop controls
 
 outbound:                 # my voice -> others (VRChat hears the translation)
   enabled: true
-  target_language: ja     # BCP-47: ja, en, ko, zh-Hans, ...
-  source_language: ""     # my spoken language; REQUIRED for Qwen 3.5 (no auto-detect,
-                          # "" is treated as English). Soniox, Gemini, OpenAI and Qwen 3.8 auto-detect.
+  target_language: en
+  source_language: ""          # пусто = автоопределение Voice Kit; Vosk требует ru/en
   echo_target_language: false
   mic_device: ""          # substring of device name; "" = default input
-  speech_filter: false    # optional restoration; default uses the original microphone audio
-  nemotron_reuse: false   # optional local GPU restoration, first use downloads ~68 MiB
+  speech_filter: false
   tts_device: CABLE Input # VB-Cable playback side (VRChat mic = CABLE Output)
   tts_gain: 1.0           # translated-voice volume 0.0-2.0 (also the monitor)
   monitor_device: ""      # also hear the translation myself ("" = off)
@@ -116,17 +82,15 @@ outbound:                 # my voice -> others (VRChat hears the translation)
 
 inbound:                  # others' voices -> me (subtitles)
   enabled: true
-  provider: ""            # subtitle engine: "" = same as provider | gemini | qwen | openai | soniox
-  target_language: ko
-  source_language: ""     # Qwen 3.5 source language; Soniox identifies speech automatically
+  target_language: ru
+  source_language: ""          # пусто = автоопределение Voice Kit; Vosk требует ru/en
   languages: [ko, en, ja] # wrist menu cycles subtitle language through these
   process: VRChat.exe
   allow_system_audio: false  # per-process capture needs Windows 11 (build 20348+);
                              # true = fall back to capturing ALL desktop audio there
   play_audio: false       # also speak the translation into my headphones
   audio_device: ""
-  speech_filter: false    # optional restoration; default sends original Silero-gated game audio
-  nemotron_reuse: false   # use NVIDIA Nemotron RE-USE for this direction
+  speech_filter: false
   vad_enabled: true       # run Silero on original game audio before optional voice restoration
   vad_threshold: 0.5      # 0-1; raise toward 0.7 to reject more music
   vad_hangover_sec: 0.35  # keep capturing this long after speech stops
@@ -160,7 +124,7 @@ audio:
   finalize_silence_sec: 2.0   # flush a segment after transcription silence
   mic_idle_disconnect_sec: 15.0
   voice_rms_threshold: 90.0   # raise if noise opens sessions, lower if speech is missed
-  voice_hangover_sec: 2.5     # keep the turn open this long through pauses
+  voice_hangover_sec: 0.8     # keep the turn open this long through pauses
   turn_end_silence_sec: 0.55  # after this much real silence the gated stream is
                               # padded with silence so the server VAD ends the turn
   inbound_turn_end_silence_sec: 0.35  # faster turn end for subtitle sessions
@@ -183,7 +147,7 @@ ui:
   mode: auto                  # auto | vr | desktop
   desktop_subtitles: true     # show incoming captions over desktop apps, with mouse clicks passing through
   caption_font_size: 17       # conversation text in the console, independent of overlay.font_size
-  lang: ""                    # ""=auto | en | ko | ja | zh
+  lang: ru                    # ru | en
   close_action: tray          # tray | exit; window close button behavior
 
 wrist_ui:                     # SteamVR wrist watch menu
