@@ -27,18 +27,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    if args.first().is_some_and(|s| s == "--nemotron-worker") {
-        if let Err(e) = audio::reuse::worker_main() {
-            use std::io::Write;
-            let _ = writeln!(
-                std::io::stdout(),
-                "{}",
-                format!("{e:#}").replace(['\r', '\n'], " ")
-            );
-            std::process::exit(1);
-        }
-        return Ok(());
-    }
     if args.iter().any(|s| s == "--help" || s == "-h") {
         println!("vrclt [run] [--app vrchat|discord|custom]");
         return Ok(());
