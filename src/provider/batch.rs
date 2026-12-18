@@ -137,9 +137,17 @@ async fn process_utterance(
     let part = multipart::Part::bytes(wav)
         .file_name("utterance.wav")
         .mime_str("audio/wav")?;
-    let form = multipart::Form::new()
+    let mut form = multipart::Form::new()
         .part("audio", part)
         .text("diarization", "false");
+    let requested_language = cfg.s(if lane.inbound {
+        "/inbound/source_language"
+    } else {
+        "/outbound/source_language"
+    });
+    if !requested_language.is_empty() {
+        form = form.text("language", language_code(requested_language));
+    }
 
     let response = client
         .post(format!("{VOICE_KIT}/v1/transcribe/sync"))
@@ -212,6 +220,17 @@ async fn translate(
 ) -> Result<String> {
     match cfg.s("/translation/provider") {
         "mymemory" => translate_mymemory(client, cfg, text, source, target).await,
+        "nvidia_fallback" => match translate_nvidia(client, cfg, text, source, target).await {
+            Ok(translated) => Ok(translated),
+            Err(primary_error) => {
+                match translate_mymemory(client, cfg, text, source, target).await {
+                    Ok(translated) => Ok(translated),
+                    Err(fallback_error) => bail!(
+                        "NVIDIA failed ({primary_error}); MyMemory fallback failed ({fallback_error})"
+                    ),
+                }
+            }
+        },
         _ => translate_nvidia(client, cfg, text, source, target).await,
     }
 }
@@ -303,7 +322,10 @@ async fn translate_mymemory(
             .await
             .context("MyMemory translation request failed")?;
         let value = json_response(response, "MyMemory translation").await?;
-        let status = value["responseStatus"].as_i64().unwrap_or(200);
+        let status = value["responseStatus"]
+            .as_i64()
+            .or_else(|| value["responseStatus"].as_str()?.parse().ok())
+            .unwrap_or(200);
         if status != 200 {
             let detail = value["responseDetails"].as_str().unwrap_or("Translation rejected");
             bail!("MyMemory: {}", detail.chars().take(180).collect::<String>());
@@ -415,6 +437,9 @@ fn split_utf8(text: &str, max_bytes: usize) -> Vec<String> {
             pieces.push(std::mem::take(&mut current));
         }
         if word.len() > max_bytes {
+            if !current.is_empty() {
+                pieces.push(std::mem::take(&mut current));
+            }
             let mut part = String::new();
             for ch in word.chars() {
                 if part.len() + ch.len_utf8() > max_bytes {
