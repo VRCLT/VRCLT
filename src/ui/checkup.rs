@@ -301,26 +301,31 @@ impl Studio {
                 fix,
             })
         };
-        let active = [false, true]
-            .into_iter()
-            .filter(|i| cfg.translation_active(*i));
-        let any_engine = active.clone().next().is_some();
-        let missing = active
-            .map(|i| cfg.engine(i))
-            .find(|p| cfg.key(p).is_empty());
+        let any_engine = cfg.translation_active(false) || cfg.translation_active(true);
+        let needs_voicekit = any_engine && (
+            cfg.s("/stt/provider") != "vosk"
+                || (cfg.b("/outbound/voice_output") && cfg.s("/tts/provider") == "voicekit")
+                || (cfg.b("/inbound/play_audio") && cfg.s("/tts/provider") == "voicekit")
+        );
+        let needs_gigachat = any_engine && cfg.s("/translation/provider") == "gigachat";
+        let missing = if needs_voicekit && cfg.key("voicekit").is_empty() {
+            Some("Voice Kit")
+        } else if needs_gigachat && cfg.key("gigachat").is_empty() {
+            Some("GigaChat")
+        } else {
+            None
+        };
         add(
-            l.t("엔진 API 키", "Engine API key", "API キー", "引擎密钥"),
+            l.t("Ключи API", "API keys", "API キー", "API 密钥"),
             if !any_engine {
-                l.t("사용 안 함", "Not in use", "未使用", "未使用")
+                l.t("Не используются", "Not in use", "未使用", "未使用")
             } else if missing.is_some() {
-                l.t("입력 필요", "Missing key", "未入力", "缺少密钥")
+                l.t("Нужен ключ", "Key required", "未入力", "缺少密钥")
             } else {
-                l.t("입력됨", "Configured", "入力済み", "已填写")
+                l.t("Готово", "Configured", "入力済み", "已填写")
             },
             missing.is_none(),
-            missing
-                .map(engine_name)
-                .unwrap_or_else(|| engine_name(cfg.engine(false))),
+            missing.unwrap_or("Локальная обработка"),
             Fix::Key,
         );
         let cable = self.cable();
