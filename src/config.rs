@@ -309,6 +309,17 @@ mod tests {
         assert_eq!(Config::nvidia_magpie_locale("vi"), Some("vi-VN"));
         assert_eq!(Config::nvidia_magpie_locale("pt-BR"), Some("pt-BR"));
         assert_eq!(Config::nvidia_magpie_locale("ru"), None);
+
+        let mut cfg = Config::default();
+        cfg.data["tts"]["provider"] = "auto".into();
+        cfg.data["outbound"]["target_language"] = "ru".into();
+        assert!(!cfg.needs_nvidia_tts(false));
+        cfg.data["outbound"]["target_language"] = "vi".into();
+        assert!(cfg.needs_nvidia_tts(false));
+        cfg.data["tts"]["provider"] = "voicekit".into();
+        assert!(!cfg.needs_nvidia_tts(false));
+        cfg.data["tts"]["provider"] = "nvidia_magpie".into();
+        assert!(cfg.needs_nvidia_tts(false));
     }
 
     #[test]
