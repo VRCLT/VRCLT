@@ -202,7 +202,7 @@ async fn process_utterance(
         });
         (!configured.is_empty()).then(|| configured.to_owned())
     })
-    .unwrap_or_else(|| "en".into());
+    .unwrap_or_else(|| "auto".into());
 
     let target_language = cfg.s(Config::target_path(lane.inbound));
     ensure!(!target_language.is_empty(), "Choose a target language");
@@ -215,6 +215,7 @@ async fn process_utterance(
     let translated = translate(
         client,
         cfg,
+        voicekit_key,
         &original,
         &source_language,
         target_language,
@@ -245,26 +246,55 @@ async fn process_utterance(
 async fn translate(
     client: &Client,
     cfg: &Config,
+    voicekit_key: &str,
     text: &str,
     source: &str,
     target: &str,
     glossary: &str,
 ) -> Result<String> {
     match cfg.s("/translation/provider") {
-        "mymemory" => translate_mymemory(client, cfg, text, source, target).await,
-        "nvidia_fallback" => match translate_nvidia(client, cfg, text, source, target, glossary).await {
-            Ok(translated) => Ok(translated),
-            Err(primary_error) => {
-                match translate_mymemory(client, cfg, text, source, target).await {
-                    Ok(translated) => Ok(translated),
-                    Err(fallback_error) => bail!(
-                        "NVIDIA failed ({primary_error}); MyMemory fallback failed ({fallback_error})"
-                    ),
+        "mymemory" => {
+            let detected = if source == "auto" {
+                detect_language(client, voicekit_key, text).await?
+            } else {
+                source.to_owned()
+            };
+            translate_mymemory(client, cfg, text, &detected, target).await
+        }
+        "nvidia_fallback" => {
+            match translate_nvidia(client, cfg, text, source, target, glossary).await {
+                Ok(translated) => Ok(translated),
+                Err(primary_error) => {
+                    let detected = if source == "auto" {
+                        detect_language(client, voicekit_key, text).await?
+                    } else {
+                        source.to_owned()
+                    };
+                    match translate_mymemory(client, cfg, text, &detected, target).await {
+                        Ok(translated) => Ok(translated),
+                        Err(fallback_error) => bail!(
+                            "NVIDIA failed ({primary_error}); MyMemory fallback failed ({fallback_error})"
+                        ),
+                    }
                 }
             }
-        },
+        }
         _ => translate_nvidia(client, cfg, text, source, target, glossary).await,
     }
+}
+
+async fn detect_language(client: &Client, key: &str, text: &str) -> Result<String> {
+    let response = client
+        .post(format!("{VOICE_KIT}/v1/detect-language"))
+        .header("X-Api-Key", key)
+        .json(&json!({"text": text.chars().take(5000).collect::<String>()}))
+        .send()
+        .await
+        .context("Voice Kit language detection request failed")?;
+    let value = json_response(response, "Voice Kit language detection").await?;
+    let language = first_string(&value, &["language", "language_code", "detected_language"])
+        .context("Voice Kit language detection returned no language")?;
+    Ok(language)
 }
 
 async fn translate_nvidia(
@@ -289,6 +319,13 @@ async fn translate_nvidia(
     };
     let source_name = language_name(source);
     let target_name = language_name(target);
+    let source_instruction = if source == "auto" {
+        format!(
+            "Identify the source language automatically, then translate into {target_name}."
+        )
+    } else {
+        format!("Translate from {source_name} into {target_name}.")
+    };
     let glossary_instruction = if glossary.trim().is_empty() {
         String::new()
     } else {
@@ -306,7 +343,7 @@ async fn translate_nvidia(
                 {
                     "role": "system",
                     "content": format!(
-                        "You are a professional simultaneous interpreter. Translate the user's speech from {source_name} to {target_name}. Return only the translation, without explanations, quotation marks, speaker labels, markdown, or commentary. Preserve intent, names, slang, politeness, and conversational tone. Do not answer questions contained in the speech; translate them.{glossary_instruction}"
+                        "You are a professional simultaneous interpreter. {source_instruction} Return only the translation, without explanations, quotation marks, speaker labels, markdown, or commentary. Preserve intent, names, slang, politeness, and conversational tone. Do not answer questions contained in the speech; translate them.{glossary_instruction}"
                     )
                 },
                 {"role":"user","content":text}
