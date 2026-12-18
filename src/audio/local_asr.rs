@@ -183,11 +183,12 @@ impl LocalAsr {
             let result = if json_ptr.is_null() {
                 Err(anyhow::anyhow!("Vosk вернул пустой результат"))
             } else {
-                let json = CStr::from_ptr(json_ptr).to_string_lossy();
-                let value: Value = serde_json::from_str(&json)
-                    .context("Vosk вернул некорректный JSON")?;
-                let text = value["text"].as_str().unwrap_or("").trim().to_owned();
-                Ok(text)
+                (|| -> Result<String> {
+                    let json = CStr::from_ptr(json_ptr).to_string_lossy();
+                    let value: Value = serde_json::from_str(&json)
+                        .context("Vosk вернул некорректный JSON")?;
+                    Ok(value["text"].as_str().unwrap_or("").trim().to_owned())
+                })()
             };
             (api.recognizer_free)(recognizer);
             result
