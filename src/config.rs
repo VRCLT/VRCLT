@@ -111,12 +111,21 @@ impl Config {
             if cfg.s("/ui/lang") != "en" {
                 cfg.data["ui"]["lang"] = "ru".into();
             }
-            let outbound_source = if cfg.s("/outbound/source_language").is_empty() {
+            let local_stt = cfg.s("/stt/provider") == "vosk";
+            let outbound_source = if local_stt && cfg.s("/outbound/source_language").is_empty() {
                 "ru".to_owned()
-            } else { cfg.s("/outbound/source_language").to_owned() };
-            let inbound_source = if cfg.s("/inbound/source_language").is_empty() {
+            } else if local_stt {
+                cfg.s("/outbound/source_language").to_owned()
+            } else {
+                String::new()
+            };
+            let inbound_source = if local_stt && cfg.s("/inbound/source_language").is_empty() {
                 "en".to_owned()
-            } else { cfg.s("/inbound/source_language").to_owned() };
+            } else if local_stt {
+                cfg.s("/inbound/source_language").to_owned()
+            } else {
+                String::new()
+            };
             let outbound_target = if cfg.s("/outbound/target_language").is_empty() {
                 "en".to_owned()
             } else { cfg.s("/outbound/target_language").to_owned() };
