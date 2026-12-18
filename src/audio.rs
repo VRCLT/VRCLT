@@ -549,7 +549,7 @@ pub(crate) fn frame_processor<'a>(
             * if guarded { echo_factor.min(barge) } else { 1. }
             * if recent { 0.4 } else { 1. };
         let source_only = source_open.is_some() && !enabled;
-        let speech = if let Some((_, detected)) = source_open {
+        let speech = if let Some((aligned, detected)) = source_open {
             // Restoration may be delayed. Its stored source level is from the
             // original, already admitted PCM on that same playout timeline.
             if aligned { gate_level > 0. } else { detected }
