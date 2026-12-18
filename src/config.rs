@@ -148,9 +148,7 @@ impl Config {
         cfg.data["outbound"]["source_language"] = "ru".into();
         cfg.data["inbound"]["target_language"] = "ru".into();
         if cfg.s("/stt/provider") == "vosk" || cfg.s("/translation/provider") == "argos" {
-            if cfg.s("/inbound/source_language") == "auto" || cfg.s("/inbound/source_language").is_empty() {
-                cfg.data["inbound"]["source_language"] = "en".into();
-            }
+            cfg.data["inbound"]["source_language"] = "en".into();
         } else {
             cfg.data["inbound"]["source_language"] = "auto".into();
         }
