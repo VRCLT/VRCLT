@@ -374,21 +374,8 @@ impl Environment {
                     .or_else(|| real.first().copied())
                     .cloned();
             }
-            if self.cable() == Cable::Ready
-                && c.translation_active(false)
-                && !c.b("/outbound/text_only")
-                && !self.cable_output_selected(self.current(false, c.s("/outbound/tts_device")))
-            {
-                plan.out = self.cable_in().map(String::from);
-            }
-            if self.game
-                && self.cable() == Cable::Ready
-                && !self.game_open
-                && c.s("/app/mode") == "vrchat"
-                && !self.game_mics_ready()
-            {
-                plan.game_mic = self.cable_out().map(String::from);
-            }
+            // VRCLT no longer installs or auto-wires VB-CABLE. The user selects
+            // their Voicemeeter/virtual microphone and playback endpoints manually.
         }
         plan.osc = self.game && !self.game_open && self.needs_osc(c) && self.osc != Some(true);
         plan
