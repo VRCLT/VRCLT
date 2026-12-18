@@ -164,10 +164,12 @@ impl Lang {
 }
 pub fn engine_name(p: &str) -> &'static str {
     match p {
-        "soniox" => "Soniox",
-        "gemini" => "Gemini Live Translate",
-        "openai" => "GPT Realtime (OpenAI)",
-        _ => "Qwen LiveTranslate",
+        "voicekit" => "Voice Kit + translation chain",
+        "soniox" => "Legacy Soniox",
+        "gemini" => "Legacy Gemini",
+        "openai" => "Legacy OpenAI",
+        "qwen" => "Legacy Qwen",
+        _ => "Voice Kit + translation chain",
     }
 }
 /// `s`, or `empty` when `s` has nothing in it.
