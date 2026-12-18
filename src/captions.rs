@@ -17,43 +17,12 @@ pub struct Row {
     pub body: String,
     pub partial: bool,
 }
-fn speaker_color(id: &str) -> Color32 {
-    let palette = [
-        [125, 190, 246],
-        [238, 184, 110],
-        [140, 212, 172],
-        [204, 164, 232],
-        [239, 152, 174],
-        [129, 211, 218],
-    ];
-    let index = id
-        .parse::<i64>()
-        .map(|n| n.saturating_sub(1).max(0) as usize)
-        .unwrap_or_else(|_| {
-            id.chars()
-                .enumerate()
-                .map(|(i, ch)| (i + 1) * ch as usize)
-                .sum()
-        });
-    let [r, g, b] = palette[index % palette.len()];
-    Color32::from_rgb(r, g, b)
-}
 impl Row {
     pub fn new(c: &Caption, lang: Lang, source: bool, partial: bool, outbound: bool) -> Self {
-        let me = lang.t("나", "Me", "自分", "我");
-        let label = if c.speaker.is_empty() {
-            if outbound { me.into() } else { String::new() }
+        let label = if outbound {
+            lang.t("Я", "Me", "私", "我").to_owned()
         } else {
-            let who = format!(
-                "{} {}",
-                lang.t("화자", "Speaker", "話者", "说话人"),
-                c.speaker
-            );
-            if outbound {
-                format!("{me} ({who})")
-            } else {
-                who
-            }
+            String::new()
         };
         let body = if c.text.trim().is_empty() {
             c.source.trim().into()
@@ -67,11 +36,7 @@ impl Row {
             } else {
                 String::new()
             },
-            color: if outbound && c.speaker.is_empty() {
-                theme::SKY
-            } else {
-                speaker_color(&c.speaker)
-            },
+            color: if outbound { theme::SKY } else { theme::MINT },
             body,
             partial,
         }
