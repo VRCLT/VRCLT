@@ -417,12 +417,13 @@ async fn translate_mymemory(
     source: &str,
     target: &str,
 ) -> Result<String> {
-    let from = language_code(source);
+    let from = if source.is_empty() || source == "auto" {
+        "autodetect".to_owned()
+    } else {
+        language_code(source)
+    };
     let to = language_code(target);
-    ensure!(
-        !from.is_empty() && !to.is_empty(),
-        "Для MyMemory нужны исходный язык и язык перевода"
-    );
+    ensure!(!to.is_empty(), "Выберите язык перевода");
     if from == to {
         return Ok(text.to_owned());
     }
