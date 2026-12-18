@@ -770,9 +770,10 @@ mod tests {
             Some((false, false, Some("CABLE-B Input".into())))
         );
         devices.cable_mics.clear();
-        // Direct TTS output no longer depends on a VB-CABLE endpoint.
-        assert_eq!(select(&cfg, false, &devices), Some((true, true, None)));
+        // Translation is still disabled here, so no outbound route exists.
+        assert_eq!(select(&cfg, false, &devices), None);
         cfg.data["outbound"]["enabled"] = true.into();
+        // Direct TTS output no longer depends on a VB-CABLE endpoint.
         assert_eq!(select(&cfg, false, &devices), Some((true, true, None)));
         cfg.data["inbound"]["play_audio"] = true.into();
         assert!(
