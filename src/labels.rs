@@ -105,7 +105,6 @@ fn russian(en: &str) -> Option<&'static str> {
         "Find my microphone" => "Найти микрофон",
         "For VB-Cable, select CABLE Input here and CABLE Output as the microphone in your chat app." => "Для VB-CABLE выберите здесь CABLE Input, а в игре — CABLE Output как микрофон.",
         "Found" => "Найдено",
-        "Free REST speech-to-text / text-to-speech · NVIDIA NIM or MyMemory translation" => "Бесплатные STT/TTS · перевод через GigaChat или MyMemory",
         "Free REST speech-to-text / text-to-speech · GigaChat or MyMemory translation" => "Бесплатные STT/TTS · перевод через GigaChat или MyMemory",
         "Me" => "Я",
         "Speaker" => "Говорящий",
