@@ -935,10 +935,10 @@ impl Studio {
                     self.draft.data["tts"]["provider"] = selected.into();
                 });
                 hint(ui, l.t(
-                    "Auto: Voice Kit для русского и ещё 8 языков; NVIDIA Magpie — для дополнительных языков (vi/hi/ar/pt и др.), если твой NVIDIA endpoint имеет доступ к модели.",
-                    "Auto: Voice Kit for Russian and eight other languages; NVIDIA Magpie for additional languages (vi/hi/ar/pt, etc.) when your NVIDIA endpoint has model access.",
-                    "自動: ロシア語など 9 言語は Voice Kit、その他の追加言語は NVIDIA endpoint がモデルにアクセスできる場合 Magpie を使用します。",
-                    "自动：俄语等 9 种语言使用 Voice Kit；其他语言（vi/hi/ar/pt 等）在 NVIDIA endpoint 可访问模型时使用 Magpie。",
+                    "Auto: Voice Kit для русского и ещё 8 языков; Magpie добавляет в первую очередь вьетнамский, хинди, арабский и португальский, если NVIDIA endpoint имеет доступ к модели.",
+                    "Auto: Voice Kit for Russian and eight other languages; Magpie adds Vietnamese, Hindi, Arabic and Portuguese when your NVIDIA endpoint has model access.",
+                    "自動: ロシア語など 9 言語は Voice Kit、Magpie は NVIDIA endpoint が利用可能ならベトナム語、ヒンディー語、アラビア語、ポルトガル語を追加します。",
+                    "自动：俄语等 9 种语言使用 Voice Kit；NVIDIA endpoint 可访问模型时，Magpie 额外支持越南语、印地语、阿拉伯语和葡萄牙语。",
                 ));
                 self.edit(ui, "/voicekit/voice", "Voice Kit voice ID (for example preset_anna)");
                 self.edit(ui, "/nvidia/tts_voice", "NVIDIA Magpie voice ID (optional; leave blank for model default)");
