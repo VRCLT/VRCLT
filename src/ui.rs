@@ -1784,7 +1784,6 @@ impl eframe::App for Studio {
                             self.cfg.data["outbound"]["text_only"].clone();
                     }
                 }
-                Action::SpeakerContext => {}
 
                 Action::Nemotron(inbound) => self.toggle_filter_option(inbound, true),
                 Action::SpeechFilter(inbound) => self.toggle_filter_option(inbound, false),
