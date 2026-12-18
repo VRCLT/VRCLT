@@ -123,48 +123,12 @@ pub enum Cable {
 }
 impl Cable {
     pub fn text_only(self, cfg: &crate::config::Config) -> bool {
-        self != Self::Ready || cfg.b("/outbound/text_only")
+        cfg.b("/outbound/text_only")
     }
     pub fn voice_label(self, l: crate::labels::Lang) -> &'static str {
-        if self == Self::Ready {
-            l.t("번역 음성", "Translated voice", "翻訳音声", "翻译语音")
-        } else {
-            l.t(
-                "번역 음성 안내",
-                "Voice setup",
-                "翻訳音声の設定",
-                "语音模式设置",
-            )
-        }
+        l.t("번역 음성", "Translated voice", "翻訳音声", "翻译语音")
     }
-    pub fn guidance(self, l: crate::labels::Lang) -> &'static str {
-        match self {
-            Self::Missing => l.t(
-                "음성 모드를 사용하려면 VB-Audio Cable을 설치하세요.",
-                "Install VB-Audio Cable to use voice mode.",
-                "音声モードを使うには VB-Audio Cable をインストールしてください。",
-                "请安装 VB-Audio Cable 以使用语音模式。",
-            ),
-            Self::Inactive => l.t(
-                "소리 설정에서 CABLE Input과 CABLE Output을 모두 활성화하세요.",
-                "Enable both CABLE Input and CABLE Output in Sound settings.",
-                "サウンド設定で CABLE Input と CABLE Output を有効にしてください。",
-                "请在声音设置中启用 CABLE Input 和 CABLE Output。",
-            ),
-            Self::Unknown => l.t(
-                "음성 모드를 사용하려면 먼저 오디오 장치를 확인하세요.",
-                "Check audio devices to use voice mode.",
-                "音声モードを使うにはオーディオ機器を確認してください。",
-                "请先检查音频设备以使用语音模式。",
-            ),
-            Self::Ready => l.t(
-                "음성 모드를 사용할 수 있습니다.",
-                "Voice mode is available.",
-                "音声モードを使用できます。",
-                "语音模式已可用。",
-            ),
-        }
-    }
+
 }
 pub fn virtual_device(name: &str) -> bool {
     let name = name.to_lowercase();
