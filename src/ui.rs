@@ -516,17 +516,6 @@ impl Studio {
                     {
                         self.about = true;
                     }
-                    ui.separator();
-                    ui.label(
-                        RichText::new(self.lang.t(
-                            "통역 콘솔",
-                            "Translation console",
-                            "通訳コンソール",
-                            "翻译控制台",
-                        ))
-                        .color(MUTE)
-                        .size(15.),
-                    );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
                         for (id, label) in [
@@ -837,24 +826,19 @@ impl Studio {
             ComboBox::from_id_salt("translation-provider")
                 .selected_text(match translator.as_str() {
                     "google" => "Google Translate — без ключа",
-                    "reverso" => "Reverso — без ключа",
                     "mymemory" => "MyMemory — без ключа",
                     "argos" => "Argos — офлайн",
-                    _ => "SimplyTranslate AI — бесплатно",
+                    _ => "Google Translate — без ключа",
                 })
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut translator, "simplytranslate".into(), "SimplyTranslate AI — бесплатно");
                     ui.selectable_value(&mut translator, "google".into(), "Google Translate — без ключа");
-                    ui.selectable_value(&mut translator, "reverso".into(), "Reverso — без ключа");
                     ui.selectable_value(&mut translator, "mymemory".into(), "MyMemory — без ключа");
                     ui.selectable_value(&mut translator, "argos".into(), "Argos — офлайн");
                 });
         });
         self.draft.data["translation"]["provider"] = translator.clone().into();
         match translator.as_str() {
-            "simplytranslate" => hint(ui, "Бесплатный REST API без ключа: заявлено до 100 запросов в минуту и 5 000 символов на запрос. Сервис может включать защиту от автоматических запросов."),
             "google" => hint(ui, "Без ключа. Используется неофициальный веб-интерфейс Google Translate; частые запросы могут ограничиваться."),
-            "reverso" => hint(ui, "Без ключа. Используется неофициальный публичный endpoint Reverso; он может измениться или перестать работать."),
             "mymemory" => hint(ui, "Без ключа. Анонимный лимит — 5 000 символов в сутки."),
             "argos" => hint(ui, "Полностью офлайн после установки Argos Translate и языковых моделей."),
             _ => {}
@@ -1057,7 +1041,7 @@ impl Studio {
                     self.start(ctx);
                 }
                 if ui
-                    .button(l.t("연결 설정", "Connections", "接続設定", "连接设置"))
+                    .button(l.t("설정", "Settings", "設定", "设置"))
                     .clicked()
                 {
                     self.setup_page(1);
