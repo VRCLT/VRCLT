@@ -17,9 +17,7 @@ use tokio::sync::mpsc;
 
 const VOICE_KIT: &str = "https://ttsapi.ru";
 const MYMEMORY: &str = "https://api.mymemory.translated.net/get";
-const SIMPLYTRANSLATE: &str = "https://api.simplytranslate.ai/translate";
 const GOOGLE_TRANSLATE: &str = "https://translate.googleapis.com/translate_a/single";
-const REVERSO_TRANSLATE: &str = "https://api.reverso.net/translate/v1/translation";
 const SAMPLE_RATE: u32 = 16_000;
 const OUTPUT_RATE: u32 = 24_000;
 const MAX_UTTERANCE_SECONDS: usize = 20;
@@ -486,9 +484,7 @@ async fn translate(
                 .map_err(|fallback| anyhow!("MyMemory failed ({primary}); Argos fallback failed ({fallback})")),
         },
         "argos" => translate_argos(local_argos, text, source, target).await,
-        "simplytranslate" => translate_simplytranslate(client, text, source, target).await,
         "google" => translate_google(client, text, source, target).await,
-        "reverso" => translate_reverso(client, text, source, target).await,
         provider => bail!("Неизвестный переводчик: {provider}"),
     }
 }
@@ -511,31 +507,6 @@ async fn translate_local_argos_fallback(
         source
     };
     translate_argos(Some(worker), text, local_source, target).await
-}
-
-async fn translate_simplytranslate(
-    client: &Client,
-    text: &str,
-    source: &str,
-    target: &str,
-) -> Result<String> {
-    let from = simply_language_code(source);
-    let to = simply_language_code(target);
-    ensure!(!to.is_empty(), "Выберите язык перевода");
-
-    let response = client
-        .post(SIMPLYTRANSLATE)
-        .timeout(Duration::from_secs(20))
-        .json(&json!({
-            "text": text,
-            "from": from,
-            "to": to
-        }))
-        .send()
-        .await
-        .context("Запрос SimplyTranslate AI не выполнен")?;
-    let value = json_response(response, "SimplyTranslate AI").await?;
-    simply_translation_text(&value)
 }
 
 async fn translate_google(
@@ -569,68 +540,6 @@ async fn translate_google(
     google_translation_text(&value)
 }
 
-async fn translate_reverso(
-    client: &Client,
-    text: &str,
-    source: &str,
-    target: &str,
-) -> Result<String> {
-    let from = reverso_language_code(source);
-    let to = reverso_language_code(target);
-    ensure!(!to.is_empty(), "Выберите язык перевода");
-
-    let response = client
-        .post(REVERSO_TRANSLATE)
-        .timeout(Duration::from_secs(20))
-        .header("User-Agent", "Mozilla/5.0")
-        .header("Origin", "https://www.reverso.net")
-        .header("Referer", "https://www.reverso.net/")
-        .json(&json!({
-            "input": text,
-            "from": from,
-            "to": to,
-            "format": "text",
-            "options": {
-                "sentenceSplitter": false,
-                "origin": "translation.web",
-                "contextResults": false,
-                "languageDetection": true
-            }
-        }))
-        .send()
-        .await
-        .context("Запрос Reverso не выполнен")?;
-    let value = json_response(response, "Reverso").await?;
-    reverso_translation_text(&value)
-}
-
-fn simply_translation_text(value: &Value) -> Result<String> {
-    let translated = first_string(value, &["result", "translation", "text"])
-        .context("SimplyTranslate AI не вернул перевод")?;
-    Ok(translated)
-}
-
-fn reverso_translation_text(value: &Value) -> Result<String> {
-    let translated = value["translation"]
-        .as_array()
-        .and_then(|items| items.first())
-        .and_then(Value::as_str)
-        .or_else(|| value["translation"].as_str())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .context("Reverso не вернул перевод")?;
-    Ok(translated.to_owned())
-}
-
-fn simply_language_code(language: &str) -> String {
-    match language.trim().to_ascii_lowercase().as_str() {
-        "" => "auto".into(),
-        "zh-hans" | "zh-cn" => "zh-cn".into(),
-        "zh-hant" | "zh-tw" => "zh-tw".into(),
-        _ => language_code(language),
-    }
-}
-
 fn google_language_code(language: &str) -> String {
     match language.trim().to_ascii_lowercase().as_str() {
         "" | "auto" => "auto".into(),
@@ -639,43 +548,6 @@ fn google_language_code(language: &str) -> String {
         "pt-br" => "pt".into(),
         _ => language_code(language),
     }
-}
-
-fn reverso_language_code(language: &str) -> String {
-    let normalized = language.trim().to_ascii_lowercase();
-    match normalized.split(['-', '_']).next().unwrap_or("") {
-        "ar" => "ara",
-        "de" => "ger",
-        "en" => "eng",
-        "es" => "spa",
-        "fr" => "fra",
-        "it" => "ita",
-        "ja" => "jpn",
-        "ko" => "kor",
-        "nl" => "dut",
-        "pl" => "pol",
-        "pt" => "por",
-        "ru" => "rus",
-        "zh" => "chi",
-        "uk" => "ukr",
-        "tr" => "tur",
-        "sv" => "swe",
-        "fi" => "fin",
-        "cs" => "cze",
-        "da" => "dan",
-        "no" => "nor",
-        "el" => "gre",
-        "he" => "heb",
-        "hu" => "hun",
-        "ro" => "rum",
-        "sk" => "slo",
-        "bg" => "bul",
-        "hr" => "hrv",
-        "sr" => "srp",
-        "auto" | "" => "eng",
-        other => other,
-    }
-    .to_owned()
 }
 
 fn google_translation_text(value: &Value) -> Result<String> {
@@ -1087,25 +959,8 @@ mod tests {
     }
 
     #[test]
-    fn parses_simplytranslate_and_reverso_responses() {
-        let simply = serde_json::json!({"result":"Привет, бро!"});
-        let reverso = serde_json::json!({"translation":["Привет, бро!"]});
-        assert_eq!(simply_translation_text(&simply).unwrap(), "Привет, бро!");
-        assert_eq!(reverso_translation_text(&reverso).unwrap(), "Привет, бро!");
-    }
-
-    #[test]
-    fn maps_reverso_language_codes() {
-        assert_eq!(reverso_language_code("en-US"), "eng");
-        assert_eq!(reverso_language_code("ru"), "rus");
-        assert_eq!(reverso_language_code("de-DE"), "ger");
-        assert_eq!(reverso_language_code("auto"), "eng");
-    }
-
-    #[test]
-    fn keeps_chinese_variants_for_google_and_simplytranslate() {
+    fn keeps_chinese_variants_for_google() {
         assert_eq!(google_language_code("zh-Hant"), "zh-TW");
-        assert_eq!(simply_language_code("zh-Hans"), "zh-cn");
     }
 
     #[test]
