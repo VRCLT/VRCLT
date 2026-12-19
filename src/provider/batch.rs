@@ -6,25 +6,20 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use parking_lot::Mutex;
 use reqwest::{Client, multipart};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{BufRead, BufReader, Write},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
-    sync::{Arc, LazyLock, OnceLock, Weak, atomic::{AtomicU64, Ordering}},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    sync::{Arc, OnceLock, Weak},
+    time::{Duration, Instant},
 };
 use tokio::sync::mpsc;
 
 const VOICE_KIT: &str = "https://ttsapi.ru";
 const MYMEMORY: &str = "https://api.mymemory.translated.net/get";
-const GIGACHAT_OAUTH: &str = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth";
-const GIGACHAT_API: &str = "https://api.giga.chat/v1/chat/completions";
-static GIGACHAT_TOKEN: LazyLock<tokio::sync::Mutex<Option<(String, String, Instant)>>> =
-    LazyLock::new(|| tokio::sync::Mutex::new(None));
-static GIGACHAT_REQUEST_LOCK: LazyLock<tokio::sync::Mutex<()>> =
-    LazyLock::new(|| tokio::sync::Mutex::new(()));
-static REQUEST_ID: AtomicU64 = AtomicU64::new(0);
+const SIMPLYTRANSLATE: &str = "https://api.simplytranslate.ai/translate";
+const GOOGLE_TRANSLATE: &str = "https://translate.googleapis.com/translate_a/single";
+const REVERSO_TRANSLATE: &str = "https://api.reverso.net/translate/v1/translation";
 const SAMPLE_RATE: u32 = 16_000;
 const OUTPUT_RATE: u32 = 24_000;
 const MAX_UTTERANCE_SECONDS: usize = 20;
@@ -480,8 +475,10 @@ async fn translate(
     target: &str,
     local_argos: Option<Arc<Mutex<ArgosWorker>>>,
 ) -> Result<String> {
-    let provider = cfg.s("/translation/provider");
-    match provider {
+    match cfg.s("/translation/provider") {
+        // Keep the legacy MyMemory option available, including its established
+        // local Argos fallback. The three new providers report their own errors
+        // rather than silently switching translation engines.
         "mymemory" => match translate_mymemory(client, text, source, target).await {
             Ok(result) => Ok(result),
             Err(primary) => translate_local_argos_fallback(local_argos, text, source, target)
@@ -489,20 +486,10 @@ async fn translate(
                 .map_err(|fallback| anyhow!("MyMemory failed ({primary}); Argos fallback failed ({fallback})")),
         },
         "argos" => translate_argos(local_argos, text, source, target).await,
-        "gigachat_fallback" => match translate_gigachat(client, cfg, text, source, target).await {
-            Ok(result) => Ok(result),
-            Err(primary) => translate_local_argos_fallback(local_argos, text, source, target)
-                .await
-                .map_err(|fallback| anyhow!(
-                    "GigaChat failed ({primary}); Argos fallback failed ({fallback})"
-                )),
-        },
-        _ => match translate_gigachat(client, cfg, text, source, target).await {
-            Ok(result) => Ok(result),
-            Err(primary) => translate_local_argos_fallback(local_argos, text, source, target)
-                .await
-                .map_err(|fallback| anyhow!("GigaChat failed ({primary}); Argos fallback failed ({fallback})")),
-        },
+        "simplytranslate" => translate_simplytranslate(client, text, source, target).await,
+        "google" => translate_google(client, text, source, target).await,
+        "reverso" => translate_reverso(client, text, source, target).await,
+        provider => bail!("Неизвестный переводчик: {provider}"),
     }
 }
 
@@ -526,98 +513,170 @@ async fn translate_local_argos_fallback(
     translate_argos(Some(worker), text, local_source, target).await
 }
 
-async fn translate_gigachat(
+async fn translate_simplytranslate(
     client: &Client,
-    cfg: &Config,
     text: &str,
     source: &str,
     target: &str,
 ) -> Result<String> {
-    let key = cfg.key("gigachat");
-    ensure!(!key.is_empty(), "Не заполнен ключ GigaChat");
-    // Freemium permits one active generation stream per personal account.
-    let _request_guard = GIGACHAT_REQUEST_LOCK.lock().await;
+    let from = simply_language_code(source);
+    let to = simply_language_code(target);
+    ensure!(!to.is_empty(), "Выберите язык перевода");
 
-    let access_token = {
-        let mut cached = GIGACHAT_TOKEN.lock().await;
-        if let Some((cached_key, token, expires)) = cached.as_ref()
-            && cached_key == &key
-            && *expires > Instant::now()
-        {
-            token.clone()
-        } else {
-            let request_id = request_id_v4();
-            let response = client
-                .post(GIGACHAT_OAUTH)
-                .header("Authorization", format!("Basic {key}"))
-                .header("RqUID", request_id)
-                .header("Accept", "application/json")
-                .form(&[("scope", "GIGACHAT_API_PERS")])
-                .send()
-                .await
-                .context("Не удалось получить токен GigaChat")?;
-            let value = json_response(response, "Авторизация GigaChat").await?;
-            let token = first_string(&value, &["access_token"])
-                .context("GigaChat не вернул токен доступа")?;
-            *cached = Some((key.clone(), token.clone(), Instant::now() + Duration::from_secs(25 * 60)));
-            token
-        }
-    };
-
-    let source_instruction = if source.is_empty() || source == "auto" {
-        "Определи язык оригинала самостоятельно.".to_owned()
-    } else {
-        format!("Исходный язык: {}.", language_name(source))
-    };
-    let target_instruction = format!("Переведи на {}.", language_name(target));
     let response = client
-        .post(GIGACHAT_API)
-        .bearer_auth(access_token)
+        .post(SIMPLYTRANSLATE)
+        .timeout(Duration::from_secs(20))
         .json(&json!({
-            "model": "GigaChat-2",
-            "messages": [
-                {
-                    "role": "system",
-                    "content": format!(
-                        "Ты профессиональный синхронный переводчик. {source_instruction} {target_instruction} Верни только перевод. Не отвечай на вопросы из речи, не добавляй комментарии, метки говорящего или пояснения. Сохраняй имена, смысл, стиль и интонацию."
-                    )
-                },
-                {"role":"user","content":text}
-            ],
-            "temperature": 0.1,
-            "max_tokens": 768,
-            "stream": false
+            "text": text,
+            "from": from,
+            "to": to
         }))
         .send()
         .await
-        .context("Запрос перевода GigaChat не выполнен")?;
-    let value = json_response(response, "Перевод GigaChat").await?;
-    let translated = value["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or("")
-        .trim()
-        .to_owned();
-    ensure!(!translated.is_empty(), "GigaChat вернул пустой перевод");
+        .context("Запрос SimplyTranslate AI не выполнен")?;
+    let value = json_response(response, "SimplyTranslate AI").await?;
+    let translated = first_string(&value, &["result", "translation", "text"])
+        .context("SimplyTranslate AI не вернул перевод")?;
     Ok(translated)
 }
 
-fn request_id_v4() -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let counter = REQUEST_ID.fetch_add(1, Ordering::Relaxed);
-    let seed = format!("{}:{}:{}", now, std::process::id(), counter);
-    let digest = Sha256::digest(seed.as_bytes());
-    let mut bytes = [0_u8; 16];
-    bytes.copy_from_slice(&digest[..16]);
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
-    )
+async fn translate_google(
+    client: &Client,
+    text: &str,
+    source: &str,
+    target: &str,
+) -> Result<String> {
+    let from = google_language_code(source);
+    let to = google_language_code(target);
+    ensure!(!to.is_empty(), "Выберите язык перевода");
+
+    let response = client
+        .get(GOOGLE_TRANSLATE)
+        .timeout(Duration::from_secs(20))
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
+        .query(&[
+            ("client", "gtx"),
+            ("sl", from.as_str()),
+            ("tl", to.as_str()),
+            ("dt", "t"),
+            ("q", text),
+        ])
+        .send()
+        .await
+        .context("Запрос Google Translate не выполнен")?;
+    let value = json_response(response, "Google Translate").await?;
+    google_translation_text(&value)
+}
+
+async fn translate_reverso(
+    client: &Client,
+    text: &str,
+    source: &str,
+    target: &str,
+) -> Result<String> {
+    let from = reverso_language_code(source);
+    let to = reverso_language_code(target);
+    ensure!(!to.is_empty(), "Выберите язык перевода");
+
+    let response = client
+        .post(REVERSO_TRANSLATE)
+        .timeout(Duration::from_secs(20))
+        .header("User-Agent", "Mozilla/5.0")
+        .header("Origin", "https://www.reverso.net")
+        .header("Referer", "https://www.reverso.net/")
+        .json(&json!({
+            "input": text,
+            "from": from,
+            "to": to,
+            "format": "text",
+            "options": {
+                "sentenceSplitter": false,
+                "origin": "translation.web",
+                "contextResults": false,
+                "languageDetection": true
+            }
+        }))
+        .send()
+        .await
+        .context("Запрос Reverso не выполнен")?;
+    let value = json_response(response, "Reverso").await?;
+    let translated = value["translation"]
+        .as_array()
+        .and_then(|items| items.first())
+        .and_then(Value::as_str)
+        .or_else(|| value["translation"].as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .context("Reverso не вернул перевод")?;
+    Ok(translated.to_owned())
+}
+
+fn simply_language_code(language: &str) -> String {
+    match language.trim().to_ascii_lowercase().as_str() {
+        "zh-hans" | "zh-cn" => "zh-cn".into(),
+        "zh-hant" | "zh-tw" => "zh-tw".into(),
+        _ => language_code(language),
+    }
+}
+
+fn google_language_code(language: &str) -> String {
+    match language.trim().to_ascii_lowercase().as_str() {
+        "zh-hans" | "zh-cn" => "zh-CN".into(),
+        "zh-hant" | "zh-tw" => "zh-TW".into(),
+        "pt-br" => "pt".into(),
+        _ => language_code(language),
+    }
+}
+
+fn reverso_language_code(language: &str) -> String {
+    match language.trim().to_ascii_lowercase().split(['-', '_']).next().unwrap_or("") {
+        "ar" => "ara",
+        "de" => "ger",
+        "en" => "eng",
+        "es" => "spa",
+        "fr" => "fra",
+        "it" => "ita",
+        "ja" => "jpn",
+        "ko" => "kor",
+        "nl" => "dut",
+        "pl" => "pol",
+        "pt" => "por",
+        "ru" => "rus",
+        "zh" => "chi",
+        "uk" => "ukr",
+        "tr" => "tur",
+        "sv" => "swe",
+        "fi" => "fin",
+        "cs" => "cze",
+        "da" => "dan",
+        "no" => "nor",
+        "el" => "gre",
+        "he" => "heb",
+        "hu" => "hun",
+        "ro" => "rum",
+        "sk" => "slo",
+        "bg" => "bul",
+        "hr" => "hrv",
+        "sr" => "srp",
+        "auto" | "" => "eng",
+        other => other,
+    }
+    .to_owned()
+}
+
+fn google_translation_text(value: &Value) -> Result<String> {
+    let segments = value[0]
+        .as_array()
+        .context("Google Translate вернул неожиданный формат ответа")?;
+    let translated = segments
+        .iter()
+        .filter_map(|segment| segment.get(0).and_then(Value::as_str))
+        .collect::<Vec<_>>()
+        .join("")
+        .trim()
+        .to_owned();
+    ensure!(!translated.is_empty(), "Google Translate не вернул перевод");
+    Ok(translated)
 }
 
 async fn translate_argos(
@@ -850,36 +909,6 @@ fn same_language(source: &str, target: &str) -> bool {
     !from.is_empty() && from != "auto" && from == to
 }
 
-fn language_name(language: &str) -> String {
-    let code = language_code(language);
-    match code.as_str() {
-        "ar" => "Arabic".into(),
-        "de" => "German".into(),
-        "en" => "English".into(),
-        "es" => "Spanish".into(),
-        "fr" => "French".into(),
-        "hi" => "Hindi".into(),
-        "it" => "Italian".into(),
-        "ja" => "Japanese".into(),
-        "ko" => "Korean".into(),
-        "nl" => "Dutch".into(),
-        "pl" => "Polish".into(),
-        "pt" => "Portuguese".into(),
-        "ru" => "Russian".into(),
-        "th" => "Thai".into(),
-        "tr" => "Turkish".into(),
-        "uk" => "Ukrainian".into(),
-        "vi" => "Vietnamese".into(),
-        "zh" => "Chinese".into(),
-        "tl" => "Filipino".into(),
-        "yue" => "Cantonese".into(),
-        _ => crate::labels::LANGUAGES
-            .iter()
-            .find(|(candidate, _)| language_code(candidate) == code)
-            .map(|(_, name)| (*name).to_owned())
-            .unwrap_or_else(|| language.to_owned()),
-    }
-}
 fn split_utf8(text: &str, max_bytes: usize) -> Vec<String> {
     let mut pieces = Vec::new();
     let mut current = String::new();
@@ -1031,6 +1060,30 @@ mod tests {
         assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()), SAMPLE_RATE);
         assert_eq!(u16::from_le_bytes(wav[34..36].try_into().unwrap()), 16);
         assert_eq!(wav_to_pcm24k(&pcm16_wav(&pcm, OUTPUT_RATE)).unwrap(), pcm);
+    }
+
+    #[test]
+    fn parses_google_translation_segments() {
+        let response = serde_json::json!([
+            [["Hey ", "Hello ", null, null, 1], ["bro!", "friend!", null, null, 1]],
+            null,
+            "en"
+        ]);
+        assert_eq!(google_translation_text(&response).unwrap(), "Hey bro!");
+    }
+
+    #[test]
+    fn maps_reverso_language_codes() {
+        assert_eq!(reverso_language_code("en-US"), "eng");
+        assert_eq!(reverso_language_code("ru"), "rus");
+        assert_eq!(reverso_language_code("de-DE"), "ger");
+        assert_eq!(reverso_language_code("auto"), "eng");
+    }
+
+    #[test]
+    fn keeps_chinese_variants_for_google_and_simplytranslate() {
+        assert_eq!(google_language_code("zh-Hant"), "zh-TW");
+        assert_eq!(simply_language_code("zh-Hans"), "zh-cn");
     }
 
     #[test]
