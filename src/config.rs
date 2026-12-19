@@ -97,12 +97,12 @@ impl Config {
         // translation and TTS selectors. Older Voice Kit/MyMemory preferences survive.
         if version < 4 {
             if cfg.s("/translation/provider").starts_with("nvidia") {
-                cfg.data["translation"]["provider"] = "simplytranslate".into();
+                cfg.data["translation"]["provider"] = "google".into();
             }
-            if !["simplytranslate", "google", "reverso", "mymemory", "argos"]
+            if !["google", "mymemory", "argos"]
                 .contains(&cfg.s("/translation/provider"))
             {
-                cfg.data["translation"]["provider"] = "simplytranslate".into();
+                cfg.data["translation"]["provider"] = "google".into();
             }
             if !["voicekit", "vosk"].contains(&cfg.s("/stt/provider")) {
                 cfg.data["stt"]["provider"] = "voicekit".into();
@@ -157,22 +157,23 @@ impl Config {
         if version < 5 && cfg.s("/outbound/tts_device").to_ascii_lowercase().starts_with("cable input") {
             cfg.data["outbound"]["tts_device"] = "".into();
         }
-        // Version 6 replaces GigaChat with keyless translation providers.
-        // Migrate old selections to SimplyTranslate AI and discard old credentials.
+        // Version 7 drops SimplyTranslate AI and Reverso because their
+        // anonymous endpoints reject third-party clients. Google Translate
+        // is the new migration target for those stored selections.
         if version < 6
             && matches!(cfg.s("/translation/provider"), "gigachat" | "gigachat_fallback")
         {
-            cfg.data["translation"]["provider"] = "simplytranslate".into();
+            cfg.data["translation"]["provider"] = "google".into();
         }
-        if !["simplytranslate", "google", "reverso", "mymemory", "argos"]
-            .contains(&cfg.s("/translation/provider"))
+        if matches!(cfg.s("/translation/provider"), "simplytranslate" | "reverso")
+            || !["google", "mymemory", "argos"].contains(&cfg.s("/translation/provider"))
         {
-            cfg.data["translation"]["provider"] = "simplytranslate".into();
+            cfg.data["translation"]["provider"] = "google".into();
         }
         if let Some(root) = cfg.data.as_object_mut() {
             root.remove("gigachat");
         }
-        cfg.data["config_version"] = 6.into();
+        cfg.data["config_version"] = 7.into();
         if let Some(lines) = cfg.data["outbound"]["glossary"].as_array() {
             let terms = lines
                 .iter()
@@ -322,11 +323,11 @@ mod tests {
         cfg.save(&path).unwrap();
         let saved = Config::load(&path).unwrap();
         assert_eq!(saved.data["future"]["values"][1], 2);
-        assert_eq!(saved.data["config_version"].as_u64(), Some(6));
+        assert_eq!(saved.data["config_version"].as_u64(), Some(7));
     }
 
     #[test]
-    fn migrates_gigachat_to_simplytranslate_and_removes_legacy_credentials() {
+    fn migrates_removed_providers_to_google_and_removes_legacy_credentials() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.yml");
         fs::write(
@@ -336,10 +337,27 @@ mod tests {
         .unwrap();
 
         let cfg = Config::load(&path).unwrap();
-        assert_eq!(cfg.s("/translation/provider"), "simplytranslate");
+        assert_eq!(cfg.s("/translation/provider"), "google");
         assert!(cfg.data.get("gigachat").is_none());
         assert!(cfg.key("gigachat").is_empty());
-        assert_eq!(cfg.data["config_version"].as_u64(), Some(6));
+        assert_eq!(cfg.data["config_version"].as_u64(), Some(7));
+    }
+
+    #[test]
+    fn migrates_simplytranslate_and_reverso_configs_to_google() {
+        for removed_provider in ["simplytranslate", "reverso"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("settings.yml");
+            fs::write(
+                &path,
+                format!("config_version: 6\ntranslation:\n  provider: {removed_provider}\n"),
+            )
+            .unwrap();
+
+            let cfg = Config::load(&path).unwrap();
+            assert_eq!(cfg.s("/translation/provider"), "google");
+            assert_eq!(cfg.data["config_version"].as_u64(), Some(7));
+        }
     }
 
     #[test]
