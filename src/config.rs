@@ -97,12 +97,12 @@ impl Config {
         // translation and TTS selectors. Older Voice Kit/MyMemory preferences survive.
         if version < 4 {
             if cfg.s("/translation/provider").starts_with("nvidia") {
-                cfg.data["translation"]["provider"] = "gigachat".into();
+                cfg.data["translation"]["provider"] = "simplytranslate".into();
             }
-            if !["gigachat", "gigachat_fallback", "mymemory", "argos"]
+            if !["simplytranslate", "google", "reverso", "mymemory", "argos"]
                 .contains(&cfg.s("/translation/provider"))
             {
-                cfg.data["translation"]["provider"] = "gigachat".into();
+                cfg.data["translation"]["provider"] = "simplytranslate".into();
             }
             if !["voicekit", "vosk"].contains(&cfg.s("/stt/provider")) {
                 cfg.data["stt"]["provider"] = "voicekit".into();
