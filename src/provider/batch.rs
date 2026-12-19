@@ -535,9 +535,7 @@ async fn translate_simplytranslate(
         .await
         .context("Запрос SimplyTranslate AI не выполнен")?;
     let value = json_response(response, "SimplyTranslate AI").await?;
-    let translated = first_string(&value, &["result", "translation", "text"])
-        .context("SimplyTranslate AI не вернул перевод")?;
-    Ok(translated)
+    simply_translation_text(&value)
 }
 
 async fn translate_google(
@@ -553,7 +551,10 @@ async fn translate_google(
     let response = client
         .get(GOOGLE_TRANSLATE)
         .timeout(Duration::from_secs(20))
-        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
+        .header(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+        )
         .query(&[
             ("client", "gtx"),
             ("sl", from.as_str()),
@@ -600,6 +601,16 @@ async fn translate_reverso(
         .await
         .context("Запрос Reverso не выполнен")?;
     let value = json_response(response, "Reverso").await?;
+    reverso_translation_text(&value)
+}
+
+fn simply_translation_text(value: &Value) -> Result<String> {
+    let translated = first_string(value, &["result", "translation", "text"])
+        .context("SimplyTranslate AI не вернул перевод")?;
+    Ok(translated)
+}
+
+fn reverso_translation_text(value: &Value) -> Result<String> {
     let translated = value["translation"]
         .as_array()
         .and_then(|items| items.first())
@@ -613,6 +624,7 @@ async fn translate_reverso(
 
 fn simply_language_code(language: &str) -> String {
     match language.trim().to_ascii_lowercase().as_str() {
+        "" => "auto".into(),
         "zh-hans" | "zh-cn" => "zh-cn".into(),
         "zh-hant" | "zh-tw" => "zh-tw".into(),
         _ => language_code(language),
@@ -621,6 +633,7 @@ fn simply_language_code(language: &str) -> String {
 
 fn google_language_code(language: &str) -> String {
     match language.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => "auto".into(),
         "zh-hans" | "zh-cn" => "zh-CN".into(),
         "zh-hant" | "zh-tw" => "zh-TW".into(),
         "pt-br" => "pt".into(),
@@ -629,7 +642,8 @@ fn google_language_code(language: &str) -> String {
 }
 
 fn reverso_language_code(language: &str) -> String {
-    match language.trim().to_ascii_lowercase().split(['-', '_']).next().unwrap_or("") {
+    let normalized = language.trim().to_ascii_lowercase();
+    match normalized.split(['-', '_']).next().unwrap_or("") {
         "ar" => "ara",
         "de" => "ger",
         "en" => "eng",
@@ -1070,6 +1084,14 @@ mod tests {
             "en"
         ]);
         assert_eq!(google_translation_text(&response).unwrap(), "Hey bro!");
+    }
+
+    #[test]
+    fn parses_simplytranslate_and_reverso_responses() {
+        let simply = serde_json::json!({"result":"Привет, бро!"});
+        let reverso = serde_json::json!({"translation":["Привет, бро!"]});
+        assert_eq!(simply_translation_text(&simply).unwrap(), "Привет, бро!");
+        assert_eq!(reverso_translation_text(&reverso).unwrap(), "Привет, бро!");
     }
 
     #[test]
