@@ -157,7 +157,22 @@ impl Config {
         if version < 5 && cfg.s("/outbound/tts_device").to_ascii_lowercase().starts_with("cable input") {
             cfg.data["outbound"]["tts_device"] = "".into();
         }
-        cfg.data["config_version"] = 5.into();
+        // Version 6 replaces GigaChat with keyless translation providers.
+        // Migrate old selections to SimplyTranslate AI and discard old credentials.
+        if version < 6
+            && matches!(cfg.s("/translation/provider"), "gigachat" | "gigachat_fallback")
+        {
+            cfg.data["translation"]["provider"] = "simplytranslate".into();
+        }
+        if !["simplytranslate", "google", "reverso", "mymemory", "argos"]
+            .contains(&cfg.s("/translation/provider"))
+        {
+            cfg.data["translation"]["provider"] = "simplytranslate".into();
+        }
+        if let Some(root) = cfg.data.as_object_mut() {
+            root.remove("gigachat");
+        }
+        cfg.data["config_version"] = 6.into();
         if let Some(lines) = cfg.data["outbound"]["glossary"].as_array() {
             let terms = lines
                 .iter()
@@ -277,7 +292,6 @@ impl Config {
         }
         let variable = match p {
             "voicekit" => "VOICEKIT_API_KEY",
-            "gigachat" => "GIGACHAT_API_KEY",
             _ => return String::new(),
         };
         env::var(variable).unwrap_or_default().trim().into()
@@ -308,7 +322,24 @@ mod tests {
         cfg.save(&path).unwrap();
         let saved = Config::load(&path).unwrap();
         assert_eq!(saved.data["future"]["values"][1], 2);
-        assert_eq!(saved.data["config_version"].as_u64(), Some(5));
+        assert_eq!(saved.data["config_version"].as_u64(), Some(6));
+    }
+
+    #[test]
+    fn migrates_gigachat_to_simplytranslate_and_removes_legacy_credentials() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.yml");
+        fs::write(
+            &path,
+            "config_version: 5\ntranslation:\n  provider: gigachat_fallback\ngigachat:\n  api_key: obsolete-secret\n",
+        )
+        .unwrap();
+
+        let cfg = Config::load(&path).unwrap();
+        assert_eq!(cfg.s("/translation/provider"), "simplytranslate");
+        assert!(cfg.data.get("gigachat").is_none());
+        assert!(cfg.key("gigachat").is_empty());
+        assert_eq!(cfg.data["config_version"].as_u64(), Some(6));
     }
 
     #[test]
