@@ -44,7 +44,7 @@ fn steamvr_repeated_wrist_and_caption_frames() -> Result<()> {
         routes: [None, None],
         outputs: vec![],
     };
-    let layout = wrist::Layout::build(&Menu::default(), &view, Lang::Ko);
+    let layout = wrist::Layout::build(&Menu::default(), &view, Lang::Ru);
     let painter = Renderer::default();
     let wrists = [
         painter.render(&layout, None, None),
@@ -62,7 +62,7 @@ fn steamvr_repeated_wrist_and_caption_frames() -> Result<()> {
                 speaker: "1".into(),
                 ..Default::default()
             },
-            Lang::Ko,
+            Lang::Ru,
             true,
             partial,
             false,
@@ -82,7 +82,7 @@ fn steamvr_repeated_wrist_and_caption_frames() -> Result<()> {
         "Missing highlight or caption change"
     );
     let menu = Menu::default();
-    let dash_layout = dashboard::layout(&menu, &view, Lang::Ko);
+    let dash_layout = dashboard::layout(&menu, &view, Lang::Ru);
     let dashboards = [
         painter.render(&dash_layout, None, None),
         painter.render(

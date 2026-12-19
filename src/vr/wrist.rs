@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     config::Config,
-    labels::{LANGUAGES, Lang, lang_name, or},
+    labels::{LANGUAGES, Lang, interface_lang_name, lang_name_for, or},
     theme::{CANVAS, INK, LINE, MINT, MUTE, PAPER, SKY, SOFT, TEXT},
 };
 pub const WIDTH: i32 = 720;
@@ -33,12 +33,7 @@ impl Layout {
         self.label(r(78, 12, 115, 53), "VRCLT", 38, true, TEXT);
         self.fill(r(201, 24, 1, 30), 0, LINE);
         let section = match menu.screen {
-            Screen::Live => match v.cfg.engine(false) {
-                "soniox" => "Soniox",
-                "openai" => "GPT",
-                "qwen" => "Qwen",
-                _ => "Gemini",
-            },
+            Screen::Live => l.t("Перевод", "Translation", "翻訳", "翻译"),
             Screen::Captions => l.t("자막 설정", "Caption settings", "字幕設定", "字幕设置"),
             Screen::Interface => l.interface_language(),
             Screen::Languages { inbound, .. } => {
@@ -209,7 +204,7 @@ impl Layout {
             );
             self.label(
                 r(x + 28, top + 35, width - 85, height - 39),
-                lang_name(code),
+                lang_name_for(code, l),
                 43,
                 true,
                 TEXT,
@@ -265,11 +260,6 @@ impl Layout {
         self.icon(645, 318, 23, Icon::Chevron, MUTE);
     }
     fn voice(&mut self, v: &View, l: Lang, page: usize) {
-        if v.cable != crate::setup::Cable::Ready {
-            self.label(r(27, 112, 663, 59), "VB-Audio Cable", 35, true, TEXT);
-            self.label(r(27, 182, 663, 59), v.cable.guidance(l), 23, false, TEXT);
-            return;
-        }
         let volume = v.cfg.voice_volume();
         if v.cfg.b("/outbound/text_only") {
             self.label(r(27, 88, 355, 36), l.voice_volume(), 30, true, TEXT);
@@ -393,19 +383,6 @@ impl Layout {
             c.b("/overlay/show_source"),
             Command::Original,
         );
-        if c.engine(false) == "soniox" || c.engine(true) == "soniox" {
-            self.switch_line(
-                314,
-                l.t(
-                    "잠깐 멈춰도 화자 번호 유지",
-                    "Keep speaker IDs during pauses",
-                    "短い無音でも話者番号を維持",
-                    "短暂停顿时保留说话人编号",
-                ),
-                c.b("/soniox/keep_speaker_context"),
-                Command::SpeakerContext,
-            );
-        }
     }
     fn placement(&mut self, m: &Menu, v: &View, l: Lang) {
         for (i, (panel, id, label, subtitle, enabled)) in [
@@ -512,7 +489,7 @@ impl Layout {
             );
             self.center(
                 r(x + 9, y + 2, 198, 61),
-                lang_name(code),
+                lang_name_for(code, l),
                 29,
                 true,
                 if sel { SKY } else { TEXT },
@@ -532,7 +509,7 @@ impl Layout {
             );
             self.center(
                 r(x + 18, y + 19, 292, 91),
-                lang_name(code),
+                interface_lang_name(code),
                 38,
                 true,
                 if sel { SKY } else { TEXT },
@@ -657,6 +634,10 @@ impl Layout {
     }
 }
 pub(super) fn available(view: &View, inbound: bool) -> Vec<&str> {
+    // Incoming player speech always targets Russian; do not expose target-language cycling.
+    if inbound {
+        return vec!["ru"];
+    }
     let c = &view.cfg;
     let engine = c.engine(inbound);
     let favorites = c
@@ -703,7 +684,7 @@ mod tests {
     fn watch_targets_match_their_drawn_bounds_on_every_page() {
         let mut menu = Menu::default();
         menu.names = (1..=7).map(|i| format!("Mic {i}")).collect();
-        for lang in [Lang::Ko, Lang::En, Lang::Ja, Lang::Zh] {
+        for lang in [Lang::Ru, Lang::En] {
             for screen in [
                 Screen::Live,
                 Screen::Settings,
@@ -749,11 +730,11 @@ mod tests {
             menu.press(Command::Open(Screen::Voice { page: 0 }), &v, dashboard);
             let target = |m: &Menu, x: f32, y: f32| {
                 if dashboard {
-                    super::super::dashboard::layout(m, &v, Lang::Ko)
+                    super::super::dashboard::layout(m, &v, Lang::Ru)
                         .target_pixel(x + 232., y + 29.)
                         .map(|(_, cmd)| cmd.clone())
                 } else {
-                    Layout::build(m, &v, Lang::Ko)
+                    Layout::build(m, &v, Lang::Ru)
                         .target_pixel(x, y)
                         .map(|(_, cmd)| cmd.clone())
                 }
@@ -780,8 +761,8 @@ mod tests {
     fn console_mode_target_picker_and_settings_dispatch() {
         let mut menu = Menu::default();
         let mut v = view();
-        v.cfg.data["provider"] = "openai".into();
-        let layout = Layout::build(&menu, &v, Lang::Ko);
+        v.cfg.data["provider"] = "voicekit".into();
+        let layout = Layout::build(&menu, &v, Lang::Ru);
         let at = |x: f32, y: f32| {
             layout
                 .hit(x / WIDTH as f32, 1. - y / HEIGHT as f32)
@@ -806,9 +787,9 @@ mod tests {
         let list = available(&v, true);
         assert!(
             list.iter()
-                .all(|code| crate::provider::supports_target("openai", code))
+                .all(|code| crate::provider::supports_target("voicekit", code))
         );
-        let picker = Layout::build(&menu, &v, Lang::Ko);
+        let picker = Layout::build(&menu, &v, Lang::Ru);
         let cmd = picker
             .hit(100. / WIDTH as f32, 1. - 185. / HEIGHT as f32)
             .unwrap()
@@ -825,10 +806,6 @@ mod tests {
         assert!(matches!(
             menu.press(Command::Interface("ja"), &v, false),
             Some(Action::Interface("ja"))
-        ));
-        assert!(matches!(
-            menu.press(Command::SpeakerContext, &v, false),
-            Some(Action::SpeakerContext)
         ));
     }
 }

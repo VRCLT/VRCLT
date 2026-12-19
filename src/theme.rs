@@ -37,8 +37,8 @@ pub struct Scripts {
     pub chinese: bool,
 }
 impl Scripts {
-    pub fn of(cfg: &crate::config::Config, lang: crate::labels::Lang) -> Self {
-        let chinese_ui = lang == crate::labels::Lang::Zh;
+    pub fn of(cfg: &crate::config::Config, _lang: crate::labels::Lang) -> Self {
+        let chinese_ui = false;
         let target = |path| {
             let code = cfg.s(path);
             code.starts_with("zh") || code == "yue"
@@ -376,82 +376,6 @@ pub fn choice(ui: &mut Ui, id: &str, title: &str, description: &str, selected: b
     }
     resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
-pub fn engines(
-    ui: &mut Ui,
-    selected: &str,
-    gemini: &str,
-    l: crate::labels::Lang,
-) -> Option<&'static str> {
-    let mut picked = None;
-    ui.columns(4, |cols| {
-        for (col, (id, name, model, tag)) in cols.iter_mut().zip([
-            (
-                "soniox",
-                "Soniox",
-                "Speech-to-Text + TTS",
-                l.t("가장 추천", "Top pick", "一番おすすめ", "首选推荐"),
-            ),
-            (
-                "gemini",
-                "Gemini",
-                gemini,
-                l.t("무료 추천", "Free tier", "無料枠", "免费推荐"),
-            ),
-            ("qwen", "Qwen", "LiveTranslate", ""),
-            ("openai", "GPT", "OpenAI Realtime", ""),
-        ]) {
-            let active = selected == id;
-            let (r, response) =
-                col.allocate_exact_size(vec2(col.available_width(), 76.), Sense::click());
-            let p = col.painter();
-            let border = if active || response.has_focus() {
-                SKY
-            } else if response.hovered() {
-                MUTE
-            } else {
-                LINE
-            };
-            p.rect(
-                r,
-                7,
-                if active { SOFT } else { PAPER },
-                Stroke::new(if active { 1.6_f32 } else { 1_f32 }, border),
-                StrokeKind::Inside,
-            );
-            let x = r.left() + 14.;
-            let y = r.top() + 13.;
-            p.text(
-                pos2(x, y),
-                Align2::LEFT_TOP,
-                name,
-                FontId::new(24., FontFamily::Name("Heading".into())),
-                TEXT,
-            );
-            if !tag.is_empty() {
-                p.text(
-                    pos2(r.right() - 11., y + 2.),
-                    Align2::RIGHT_TOP,
-                    tag,
-                    FontId::proportional(12.),
-                    if id == "soniox" { MINT } else { SKY },
-                );
-            }
-            p.text(
-                pos2(x, r.bottom() - 12.),
-                Align2::LEFT_BOTTOM,
-                model,
-                FontId::proportional(14.),
-                MUTE,
-            );
-            response
-                .widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, active, name));
-            if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                picked = Some(id);
-            }
-        }
-    });
-    picked
-}
 pub fn meter(ui: &mut Ui, level: u32, inbound: bool) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::hover());
     let p = ui.painter();
@@ -611,11 +535,11 @@ mod tests {
         let mut cfg = Config::default();
         cfg.data["outbound"]["target_language"] = "ja".into();
         cfg.data["inbound"]["target_language"] = "ko".into();
-        assert_eq!(Scripts::of(&cfg, Lang::Ko), Scripts::default());
-        assert_eq!(Scripts::of(&cfg, Lang::Zh), CHINESE_UI);
+        assert_eq!(Scripts::of(&cfg, Lang::Ru), Scripts::default());
+        assert_eq!(Scripts::of(&cfg, Lang::En), Scripts::default());
         for code in ["zh-Hans", "zh-Hant", "yue"] {
             cfg.data["inbound"]["target_language"] = code.into();
-            assert_eq!(Scripts::of(&cfg, Lang::Ja), CHINESE_TEXT, "{code}");
+            assert_eq!(Scripts::of(&cfg, Lang::Ru), CHINESE_TEXT, "{code}");
         }
     }
 

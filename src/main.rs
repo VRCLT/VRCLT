@@ -12,7 +12,6 @@ mod setup;
 mod theme;
 mod ui;
 mod update;
-mod voices;
 mod vr;
 
 use eframe::egui::{IconData, ViewportBuilder};
@@ -24,18 +23,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Err(error) = update::finish_install(&args[1..]) {
             use std::io::Write;
             let _ = writeln!(std::io::stdout().lock(), "ERROR {error:#}");
-            std::process::exit(1);
-        }
-        return Ok(());
-    }
-    if args.first().is_some_and(|s| s == "--nemotron-worker") {
-        if let Err(e) = audio::reuse::worker_main() {
-            use std::io::Write;
-            let _ = writeln!(
-                std::io::stdout(),
-                "{}",
-                format!("{e:#}").replace(['\r', '\n'], " ")
-            );
             std::process::exit(1);
         }
         return Ok(());

@@ -17,43 +17,12 @@ pub struct Row {
     pub body: String,
     pub partial: bool,
 }
-fn speaker_color(id: &str) -> Color32 {
-    let palette = [
-        [125, 190, 246],
-        [238, 184, 110],
-        [140, 212, 172],
-        [204, 164, 232],
-        [239, 152, 174],
-        [129, 211, 218],
-    ];
-    let index = id
-        .parse::<i64>()
-        .map(|n| n.saturating_sub(1).max(0) as usize)
-        .unwrap_or_else(|_| {
-            id.chars()
-                .enumerate()
-                .map(|(i, ch)| (i + 1) * ch as usize)
-                .sum()
-        });
-    let [r, g, b] = palette[index % palette.len()];
-    Color32::from_rgb(r, g, b)
-}
 impl Row {
     pub fn new(c: &Caption, lang: Lang, source: bool, partial: bool, outbound: bool) -> Self {
-        let me = lang.t("나", "Me", "自分", "我");
-        let label = if c.speaker.is_empty() {
-            if outbound { me.into() } else { String::new() }
+        let label = if outbound {
+            lang.t("Я", "Me", "私", "我").to_owned()
         } else {
-            let who = format!(
-                "{} {}",
-                lang.t("화자", "Speaker", "話者", "说话人"),
-                c.speaker
-            );
-            if outbound {
-                format!("{me} ({who})")
-            } else {
-                who
-            }
+            String::new()
         };
         let body = if c.text.trim().is_empty() {
             c.source.trim().into()
@@ -67,11 +36,7 @@ impl Row {
             } else {
                 String::new()
             },
-            color: if outbound && c.speaker.is_empty() {
-                theme::SKY
-            } else {
-                speaker_color(&c.speaker)
-            },
+            color: if outbound { theme::SKY } else { theme::MINT },
             body,
             partial,
         }
@@ -106,7 +71,7 @@ impl Row {
         job
     }
     // The words may be in another language than the interface, so they choose
-    // their own fonts. The speaker label is always an interface string.
+    // their own fonts. The prefix is only used for the user's own outgoing voice.
     fn append_text(&self, job: &mut LayoutJob, size: f32, indent: f32, scripts: theme::Scripts) {
         if self.original.is_empty() {
             job.append(&self.body, indent, self.body_format(size, scripts));
@@ -161,7 +126,7 @@ pub fn recent(lane: &Lane, lang: Lang, count: usize, seconds: f64, source: bool)
         .collect()
 }
 
-// Use the same bundled fonts, wrapping and speaker palette on both native overlays.
+// Use the same bundled fonts, wrapping and lane colors on both native overlays.
 pub struct TextRenderer {
     // Rebuilt when the settings start or stop showing Chinese.
     fonts: Mutex<(theme::Scripts, Fonts)>,
@@ -353,16 +318,16 @@ mod tests {
             text: "안녕".into(),
             ..Default::default()
         };
-        let job = Row::new(&c, Lang::Ko, true, false, false).inline(24.);
+        let job = Row::new(&c, Lang::Ru, true, false, false).inline(24.);
         assert_eq!(job.text, "hello\n안녕");
         assert!(job.sections[0].format.font_id.size < job.sections[1].format.font_id.size);
         assert_eq!(
-            Row::new(&c, Lang::Ko, false, false, false).inline(24.).text,
+            Row::new(&c, Lang::Ru, false, false, false).inline(24.).text,
             "안녕"
         );
         c.text.clear();
         assert_eq!(
-            Row::new(&c, Lang::Ko, true, false, false).inline(24.).text,
+            Row::new(&c, Lang::Ru, true, false, false).inline(24.).text,
             "hello"
         );
     }
@@ -379,20 +344,19 @@ mod tests {
             lane.finish();
         }
         lane.fragment(false, "말하는 중", "2");
-        let rows = recent(&lane, Lang::Ko, 3, 7., false);
+        let rows = recent(&lane, Lang::Ru, 3, 7., false);
         assert_eq!(
             rows.iter()
                 .map(|r| (&*r.label, &*r.body, r.partial))
                 .collect::<Vec<_>>(),
             [
-                ("화자 1", "첫 번째", false),
-                ("화자 2", "두 번째", false),
-                ("화자 1", "세 번째", false),
-                ("화자 2", "말하는 중", true)
+                ("", "첫 번째", false),
+                ("", "두 번째", false),
+                ("", "세 번째", false),
+                ("", "말하는 중", true)
             ]
         );
-        assert_eq!(rows[0].color, Color32::from_rgb(125, 190, 246));
-        assert_eq!(rows[1].color, Color32::from_rgb(238, 184, 110));
+        assert!(rows.iter().all(|row| row.color == theme::MINT));
         let mut pixels = vec![Color32::TRANSPARENT; 520 * 160];
         TextRenderer::default().draw(&rows, 520, 160, 23., &mut pixels);
         for r in &rows[..2] {
@@ -403,7 +367,7 @@ mod tests {
                 text: "번역문".into(),
                 ..Default::default()
             },
-            Lang::Ko,
+            Lang::Ru,
             false,
             false,
             false,
@@ -421,7 +385,7 @@ mod tests {
             ..Default::default()
         };
         let families = |c: &Caption| -> Vec<String> {
-            Row::new(c, Lang::Ko, true, false, false)
+            Row::new(c, Lang::Ru, true, false, false)
                 .inline(24.)
                 .sections
                 .iter()
@@ -443,7 +407,7 @@ mod tests {
         // Drawing Chinese rows works with and without the system font loaded.
         let rows = [Row::new(
             &caption("", "听得很清楚。"),
-            Lang::Zh,
+            Lang::Ru,
             false,
             false,
             false,

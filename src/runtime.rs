@@ -322,8 +322,6 @@ pub struct Lane {
     pub rate: usize,
     pub translating: bool,
     pub speech_filter: AtomicBool,
-    pub nemotron: AtomicBool,
-    pub gpu_filter: Mutex<crate::audio::reuse::Status>,
     pub level: AtomicU32,
     pub wake: Notify,
     pub input: AudioQueue,
@@ -357,12 +355,10 @@ impl Lane {
             rate,
             translating,
             speech_filter: AtomicBool::new(false),
-            nemotron: AtomicBool::new(false),
-            gpu_filter: Mutex::default(),
             level: AtomicU32::new(0),
             wake: Notify::new(),
             input: AudioQueue::new(rate * 2 * 6),
-            tts: Arc::new(AudioQueue::new(24000 * 2 * 8)),
+            tts: Arc::new(AudioQueue::new(24000 * 2 * 45)),
             monitor: Mutex::default(),
             voice_volume: AtomicU32::new(100),
             last_voice: Mutex::default(),
@@ -569,7 +565,7 @@ impl<'a> AudioRoute<'a> {
         cfg: &Config,
         inbound: bool,
         held: bool,
-        devices: &'a crate::setup::Environment,
+        _devices: &'a crate::setup::Environment,
     ) -> Option<Self> {
         let translating = cfg.translation_active(inbound) && (inbound || !held);
         if inbound {
@@ -579,15 +575,14 @@ impl<'a> AudioRoute<'a> {
                 passthrough: None,
             });
         }
-        let text = cfg.b("/outbound/text_only");
-        let cable = devices.passthrough_output(cfg.s("/outbound/tts_device"));
-        let passthrough = cable
-            .filter(|_| text || !translating || cfg.b("/outbound/passthrough_while_translating"));
-        let speak = translating && !text && cable.is_some() && cfg.b("/outbound/voice_output");
-        (translating || passthrough.is_some()).then_some(Self {
+        let text_only = cfg.b("/outbound/text_only");
+        // The translated voice is sent directly to the configured Windows output
+        // endpoint. No VB-CABLE passthrough or driver is needed for this route.
+        let speak = translating && !text_only && cfg.b("/outbound/voice_output");
+        translating.then_some(Self {
             translating,
             speak,
-            passthrough,
+            passthrough: None,
         })
     }
 }
@@ -606,11 +601,7 @@ impl Route {
             speak,
             passthrough,
         } = route;
-        let rate = if cfg.engine(inbound) == "openai" {
-            24000
-        } else {
-            16000
-        };
+        let rate = 16000;
         let mut lane = Lane::new(
             inbound,
             rate,
@@ -633,8 +624,6 @@ impl Route {
             cfg.b(Config::speech_filter_path(inbound)),
             Ordering::Relaxed,
         );
-        lane.nemotron
-            .store(cfg.b(Config::nemotron_path(inbound)), Ordering::Relaxed);
         let mut this = Self {
             lane: lane.clone(),
             tasks: Vec::new(),
@@ -690,7 +679,7 @@ impl Route {
             && !cfg.b("/outbound/text_only")
             && cfg.b("/outbound/voice_output")
             && !name.is_empty();
-        let queue = enabled.then(|| Arc::new(AudioQueue::new(24000 * 2 * 8)));
+        let queue = enabled.then(|| Arc::new(AudioQueue::new(24000 * 2 * 45)));
         self.lane.replace_monitor(queue.clone());
         self.workers.retain(|worker| !worker.is_finished());
         if let Some(q) = queue {
@@ -743,53 +732,39 @@ impl Drop for Route {
 mod tests {
     use super::*;
     #[test]
-    fn original_microphone_uses_the_cable_in_text_mode_and_when_translation_is_off() {
+    fn translated_voice_output_does_not_depend_on_vb_cable() {
         use crate::setup::Environment;
-        let mut devices = Environment {
-            outputs: vec![
-                "Headphones".into(),
-                "CABLE Input".into(),
-                "CABLE-B Input".into(),
-            ],
-            cable_mics: vec!["CABLE Output".into()],
-            cable_speakers: vec!["CABLE Input".into(), "CABLE-B Input".into()],
-            ..Default::default()
-        };
+        let devices = Environment::default();
         let mut cfg = Config::default();
-        cfg.data["outbound"]["tts_device"] = "Headphones".into();
-        cfg.data["outbound"]["text_only"] = true.into();
-        let select = |c: &Config, held, devices: &Environment| {
-            AudioRoute::select(c, false, held, devices)
+        cfg.data["dashboard"]["translation_on"] = true.into();
+        cfg.data["outbound"]["text_only"] = false.into();
+        cfg.data["outbound"]["voice_output"] = true.into();
+        let select = |c: &Config, held| {
+            AudioRoute::select(c, false, held, &devices)
                 .map(|r| (r.translating, r.speak, r.passthrough.map(str::to_owned)))
         };
-        let expected = |translating| Some((translating, false, Some("CABLE Input".to_owned())));
-        assert_eq!(select(&cfg, false, &devices), expected(true));
+        assert_eq!(select(&cfg, false), Some((true, true, None)));
+
+        cfg.data["outbound"]["text_only"] = true.into();
+        assert_eq!(select(&cfg, false), Some((true, false, None)));
         cfg.data["outbound"]["text_only"] = false.into();
-        assert_eq!(select(&cfg, false, &devices), Some((true, true, None)));
-        assert_eq!(select(&cfg, true, &devices), expected(false));
+
+        cfg.data["outbound"]["voice_output"] = false.into();
+        assert_eq!(select(&cfg, false), Some((true, false, None)));
+        cfg.data["outbound"]["voice_output"] = true.into();
+
         cfg.data["dashboard"]["translation_on"] = false.into();
-        assert_eq!(select(&cfg, false, &devices), expected(false));
+        assert_eq!(select(&cfg, false), None);
         cfg.data["dashboard"]["translation_on"] = true.into();
-        cfg.data["outbound"]["enabled"] = false.into();
-        assert_eq!(select(&cfg, false, &devices), expected(false));
-        cfg.data["outbound"]["tts_device"] = "CABLE-B Input".into();
-        assert_eq!(
-            select(&cfg, false, &devices),
-            Some((false, false, Some("CABLE-B Input".into())))
-        );
-        devices.cable_mics.clear();
-        assert_eq!(select(&cfg, false, &devices), None);
-        cfg.data["outbound"]["enabled"] = true.into();
-        assert_eq!(select(&cfg, false, &devices), Some((true, false, None)));
+        assert_eq!(select(&cfg, true), None);
+
         cfg.data["inbound"]["play_audio"] = true.into();
+        cfg.data["dashboard"]["subtitles_on"] = true.into();
         assert!(
             AudioRoute::select(&cfg, true, false, &devices)
                 .unwrap()
                 .speak
         );
-        devices.cable_speakers.clear();
-        assert_eq!(select(&cfg, false, &devices), Some((true, false, None)));
-        assert_eq!(select(&cfg, true, &devices), None);
     }
     #[test]
     fn first_inbound_words_and_translation_wake_the_overlay_before_the_next_tick() {

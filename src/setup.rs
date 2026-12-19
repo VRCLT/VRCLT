@@ -21,50 +21,6 @@ fn name(key: &RegKey, field: &str) -> String {
         })
 }
 
-// This action opens VB-Audio's own signed installer after the user chooses it.
-pub async fn install_cable() -> Result<()> {
-    use std::{
-        env, fs,
-        io::{Cursor, Read},
-        os::windows::process::CommandExt,
-        path::PathBuf,
-        process::Command,
-        time::Duration,
-    };
-    let mut response = reqwest::Client::builder()
-        .timeout(Duration::from_secs(45))
-        .build()?
-        .get("https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip")
-        .send()
-        .await?
-        .error_for_status()?;
-    let mut pack = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        ensure!(
-            pack.len() + chunk.len() <= 20 * 1024 * 1024,
-            "VB-CABLE download too large"
-        );
-        pack.extend(chunk);
-    }
-    tokio::task::spawn_blocking(move||->Result<()>{
-        let dir=tempfile::tempdir()?;let mut archive=zip::ZipArchive::new(Cursor::new(pack))?;let mut left=80u64*1024*1024;
-        for i in 0..archive.len(){let member=archive.by_index(i)?;let relative=member.enclosed_name().ok_or_else(||anyhow::anyhow!("Invalid driver archive path"))?;let path=dir.path().join(relative);
-            if member.is_dir(){fs::create_dir_all(&path)?;continue;}
-            ensure!(member.size()<=left,"Driver archive too large");if let Some(parent)=path.parent(){fs::create_dir_all(parent)?;}
-            let mut f=fs::File::create(&path)?;let n=std::io::copy(&mut member.take(left+1),&mut f)?;ensure!(n<=left,"Driver archive too large");left-=n;
-        }
-        let exe=dir.path().join("VBCABLE_Setup_x64.exe");ensure!(exe.is_file(),"VB-CABLE installer missing");
-        let ps=PathBuf::from(env::var_os("SystemRoot").unwrap_or_else(||r"C:\Windows".into())).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
-        let status=Command::new(ps).creation_flags(0x08000000).env("VRCLT_CABLE_SETUP",&exe)
-            .args(["-NoProfile","-NonInteractive","-Command",r#"$ErrorActionPreference='Stop'
-$s = Get-AuthenticodeSignature -LiteralPath $env:VRCLT_CABLE_SETUP
-if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'BUREL VINCENT') { exit 91 }
-$p = Start-Process -FilePath $env:VRCLT_CABLE_SETUP -WorkingDirectory (Split-Path -LiteralPath $env:VRCLT_CABLE_SETUP) -Verb RunAs -PassThru -Wait
-exit $p.ExitCode"#]).status()?;
-        ensure!(status.code()!=Some(91),"VB-Audio signature verification failed");
-        ensure!(status.success()||status.code()==Some(3010),"Installer closed with status {status}");Ok(())
-    }).await?
-}
 pub struct Changes(Vec<(String, Option<RegValue>, RegValue)>);
 impl Changes {
     pub fn apply(mic: Option<&str>, osc: bool) -> Result<Self> {
@@ -167,48 +123,12 @@ pub enum Cable {
 }
 impl Cable {
     pub fn text_only(self, cfg: &crate::config::Config) -> bool {
-        self != Self::Ready || cfg.b("/outbound/text_only")
+        cfg.b("/outbound/text_only")
     }
     pub fn voice_label(self, l: crate::labels::Lang) -> &'static str {
-        if self == Self::Ready {
-            l.t("번역 음성", "Translated voice", "翻訳音声", "翻译语音")
-        } else {
-            l.t(
-                "번역 음성 안내",
-                "Voice setup",
-                "翻訳音声の設定",
-                "语音模式设置",
-            )
-        }
+        l.t("번역 음성", "Translated voice", "翻訳音声", "翻译语音")
     }
-    pub fn guidance(self, l: crate::labels::Lang) -> &'static str {
-        match self {
-            Self::Missing => l.t(
-                "음성 모드를 사용하려면 VB-Audio Cable을 설치하세요.",
-                "Install VB-Audio Cable to use voice mode.",
-                "音声モードを使うには VB-Audio Cable をインストールしてください。",
-                "请安装 VB-Audio Cable 以使用语音模式。",
-            ),
-            Self::Inactive => l.t(
-                "소리 설정에서 CABLE Input과 CABLE Output을 모두 활성화하세요.",
-                "Enable both CABLE Input and CABLE Output in Sound settings.",
-                "サウンド設定で CABLE Input と CABLE Output を有効にしてください。",
-                "请在声音设置中启用 CABLE Input 和 CABLE Output。",
-            ),
-            Self::Unknown => l.t(
-                "음성 모드를 사용하려면 먼저 오디오 장치를 확인하세요.",
-                "Check audio devices to use voice mode.",
-                "音声モードを使うにはオーディオ機器を確認してください。",
-                "请先检查音频设备以使用语音模式。",
-            ),
-            Self::Ready => l.t(
-                "음성 모드를 사용할 수 있습니다.",
-                "Voice mode is available.",
-                "音声モードを使用できます。",
-                "语音模式已可用。",
-            ),
-        }
-    }
+
 }
 pub fn virtual_device(name: &str) -> bool {
     let name = name.to_lowercase();
@@ -418,21 +338,8 @@ impl Environment {
                     .or_else(|| real.first().copied())
                     .cloned();
             }
-            if self.cable() == Cable::Ready
-                && c.translation_active(false)
-                && !c.b("/outbound/text_only")
-                && !self.cable_output_selected(self.current(false, c.s("/outbound/tts_device")))
-            {
-                plan.out = self.cable_in().map(String::from);
-            }
-            if self.game
-                && self.cable() == Cable::Ready
-                && !self.game_open
-                && c.s("/app/mode") == "vrchat"
-                && !self.game_mics_ready()
-            {
-                plan.game_mic = self.cable_out().map(String::from);
-            }
+            // VRCLT no longer installs or auto-wires VB-CABLE. The user selects
+            // their Voicemeeter/virtual microphone and playback endpoints manually.
         }
         plan.osc = self.game && !self.game_open && self.needs_osc(c) && self.osc != Some(true);
         plan
@@ -470,7 +377,7 @@ mod tests {
         }
         for name in [
             "Headset Microphone",
-            "Microphone (NVIDIA Broadcast)",
+            "Microphone (Virtual Audio Device)",
             "Voicemeeter Output (VB-Audio VoiceMeeter VAIO)",
             "USB Cable Headset",
             "USB Cable Input Mic",
@@ -497,7 +404,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(env.cable(), Cable::Missing);
-        assert!(env.cable().text_only(&c) && env.plan(&c).osc);
+        assert!(!env.cable().text_only(&c) && !env.plan(&c).osc);
         env.cable_speakers
             .push("CABLE Input (VB-Audio Virtual Cable)".into());
         assert_eq!(env.cable(), Cable::Inactive);
@@ -525,13 +432,12 @@ mod tests {
         cfg.data["outbound"]["tts_device"] = "Speakers".into();
         let plan = env.plan(&cfg);
         assert_eq!(plan.mic.as_deref(), Some("Headset"));
-        assert_eq!(plan.out.as_deref(), Some("CABLE Input"));
-        assert_eq!(plan.game_mic.as_deref(), Some("CABLE Output"));
+        assert!(plan.out.is_none() && plan.game_mic.is_none());
         assert!(plan.osc);
         env.game_open = true;
         cfg.data["outbound"]["mic_device"] = "Headset".into();
         let plan = env.plan(&cfg);
-        assert!(plan.mic.is_none() && plan.game_mic.is_none() && !plan.osc && plan.out.is_some());
+        assert!(plan.mic.is_none() && plan.game_mic.is_none() && !plan.osc && plan.out.is_none());
         cfg.profile("discord");
         assert!(!env.plan(&cfg).osc);
     }

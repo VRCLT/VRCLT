@@ -3,8 +3,8 @@ mod subtitles;
 mod updates;
 use crate::{
     audio,
-    config::{Config, ENGINES, GEMINI_MODELS},
-    labels::{LANGUAGES, Lang, engine_name, lang_name, or},
+    config::Config,
+    labels::{LANGUAGES, Lang, lang_name_for, or},
     osc::{self, Action},
     platform,
     runtime::{Caption, Phase, Route},
@@ -38,7 +38,6 @@ pub struct Studio {
     lang: Lang,
     checks: checkup::Checkup,
     osc_health: Arc<std::sync::atomic::AtomicU8>,
-    installer: Option<Receiver<anyhow::Result<()>>>,
     running: bool,
     pending_volume: Option<(i32, Instant)>,
     rt: Runtime,
@@ -59,8 +58,6 @@ pub struct Studio {
     about: bool,
     updates: crate::update::Updater,
     updates_open: bool,
-    voice_help: bool,
-    voices: crate::voices::Voices,
     held: bool,
     tray: Option<TrayIcon>,
     overlay: subtitles::DesktopOverlay,
@@ -84,16 +81,11 @@ impl Studio {
             .map(|e| format!("{}  ({})", e, path.display()))
             .unwrap_or_default();
         let mut cfg = config.unwrap_or_default();
-        if !path.exists() && cfg.key("gemini").is_empty() {
-            cfg.data["provider"] = "soniox".into();
-        }
         if let Some(mode) = profile {
             cfg.profile(&mode);
         }
         let lang = cfg.lang(&platform::locale());
         apply_scripts(ctx, Scripts::of(&cfg, lang));
-        let first =
-            !path.exists() || (!cfg.b("/meta/setup_done") && cfg.key(cfg.engine(false)).is_empty());
         let (tx, events) = mpsc::channel();
         let (notify, paint) = (tx.clone(), ctx.clone());
         TrayIconEvent::set_event_handler(Some(move |e| {
@@ -133,7 +125,6 @@ impl Studio {
             lang,
             checks: Default::default(),
             osc_health: Default::default(),
-            installer: None,
             running: false,
             pending_volume: None,
             rt,
@@ -154,8 +145,6 @@ impl Studio {
             about: false,
             updates: Default::default(),
             updates_open: false,
-            voice_help: false,
-            voices: Default::default(),
             held: false,
             tray,
             overlay,
@@ -163,9 +152,9 @@ impl Studio {
             hotkeys: None,
         };
         app.discover(ctx);
-        if !first && !app.load_error && Self::validate(&app.cfg, app.lang, app.cable()).is_ok() {
-            app.start(ctx);
-        } else if !app.load_error {
+        // Translation is deliberately not auto-started on application launch.
+        // Keep the VR UI available; session activation is an explicit user action.
+        if !app.load_error {
             app.start_vr(ctx);
         }
         app
@@ -188,14 +177,8 @@ impl Studio {
         }
     }
     fn choose_text_mode(&mut self, text: bool, ctx: &Context) {
-        if !text && self.cable() != Cable::Ready {
-            self.voice_help = true;
-            if self.devices_rx.is_none() {
-                self.discover(ctx);
-            }
-        } else {
-            self.change_lane(0, "/outbound/text_only", text.into(), ctx);
-        }
+        // Text/voice choice is not gated by any particular virtual audio driver.
+        self.change_lane(0, "/outbound/text_only", text.into(), ctx);
     }
     fn setup_page(&mut self, n: usize) {
         if self.page == Page::Live {
@@ -288,14 +271,37 @@ impl Studio {
                 .into(),
             ));
         }
-        for i in [false, true] {
-            if c.translation_active(i) {
-                let p = c.engine(i);
-                let key = c.key(p);
-                if key.is_empty() || key.contains("://") {
-                    return Err((1, format!("{}  —  {}", engine_name(p), l.key_needed())));
+        let mut voicekit_required = false;
+        for inbound in [false, true] {
+            if !c.translation_active(inbound) { continue; }
+            let speaks = if inbound {
+                c.b("/inbound/play_audio")
+            } else {
+                !c.b("/outbound/text_only") && c.b("/outbound/voice_output")
+            };
+            voicekit_required |= c.s("/stt/provider") != "vosk"
+                || (speaks && c.s("/tts/provider") == "voicekit");
+            if c.s("/stt/provider") == "vosk" || c.s("/translation/provider") == "argos" {
+                let source = c.s(Config::source_path(inbound));
+                if !matches!(source, "ru" | "en") {
+                    return Err((1, "Для Vosk и Argos укажи исходный язык: русский или английский.".into()));
                 }
             }
+            if speaks
+                && c.s("/tts/provider") == "rhvoice"
+                && !Config::rhvoice_tts_supports(c.s(Config::target_path(inbound)))
+            {
+                return Err((1, "RHVoice не поддерживает выбранный язык. Выбери Voice Kit или отключи озвучку.".into()));
+            }
+            if speaks
+                && c.s("/tts/provider") == "voicekit"
+                && !Config::voicekit_tts_supports(c.s(Config::target_path(inbound)))
+            {
+                return Err((1, "Voice Kit TTS не поддерживает выбранный язык. Выбери RHVoice или отключи озвучку.".into()));
+            }
+        }
+        if voicekit_required && c.key("voicekit").is_empty() {
+            return Err((1, format!("Voice Kit — {}", l.key_needed())));
         }
         Ok(())
     }
@@ -446,12 +452,8 @@ impl Studio {
             self.route(i, ctx);
         }
     }
-    fn toggle_filter_option(&mut self, inbound: bool, model: bool) {
-        let path = if model {
-            Config::nemotron_path(inbound)
-        } else {
-            Config::speech_filter_path(inbound)
-        };
+    fn toggle_filter_option(&mut self, inbound: bool) {
+        let path = Config::speech_filter_path(inbound);
         let mut cfg = self.cfg.clone();
         let enabled = !cfg.b(path);
         *cfg.data.pointer_mut(path).unwrap() = enabled.into();
@@ -460,12 +462,7 @@ impl Studio {
                 *draft = enabled.into();
             }
             if let Some(route) = &self.routes[usize::from(inbound)] {
-                let option = if model {
-                    &route.lane.nemotron
-                } else {
-                    &route.lane.speech_filter
-                };
-                option.store(enabled, std::sync::atomic::Ordering::Relaxed);
+                route.lane.speech_filter.store(enabled, std::sync::atomic::Ordering::Relaxed);
             }
             self.update_vr();
         }
@@ -519,17 +516,6 @@ impl Studio {
                     {
                         self.about = true;
                     }
-                    ui.separator();
-                    ui.label(
-                        RichText::new(self.lang.t(
-                            "통역 콘솔",
-                            "Translation console",
-                            "通訳コンソール",
-                            "翻译控制台",
-                        ))
-                        .color(MUTE)
-                        .size(15.),
-                    );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
                         for (id, label) in [
@@ -651,14 +637,14 @@ impl Studio {
                                     Stroke::new(1.4_f32, visuals.fg_stroke.color),
                                 ));
                             })
-                            .selected_text(named(lang_name(l.code())))
+                            .selected_text(named(lang_name_for(l.code(), l)))
                             .show_ui(ui, |ui| {
                                 ui.set_min_width(126.);
                                 for code in Lang::CODES {
                                     if ui
                                         .selectable_label(
                                             Lang::new(code) == l,
-                                            named(lang_name(code)),
+                                            named(lang_name_for(code, l)),
                                         )
                                         .clicked()
                                     {
@@ -802,287 +788,101 @@ impl Studio {
         });
     }
     fn engine_form(&mut self, ui: &mut Ui) {
-        let l = self.lang;
-        let picked = engines(ui, self.draft.engine(false), self.draft.gemini_model(), l);
-        if let Some(p) = picked {
-            self.draft.data["provider"] = p.into();
+        let mut stt = self.draft.s("/stt/provider").to_owned();
+        ui.horizontal(|ui| {
+            ui.label("Распознавание");
+            ComboBox::from_id_salt("stt-provider")
+                .selected_text(if stt == "vosk" { "Vosk — локально" } else { "Voice Kit — облако" })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut stt, "voicekit".into(), "Voice Kit — облако");
+                    ui.selectable_value(&mut stt, "vosk".into(), "Vosk — локально");
+                });
+        });
+        self.draft.data["stt"]["provider"] = stt.clone().into();
+        if stt == "voicekit" && self.draft.s("/translation/provider") != "argos" {
+            self.draft.data["outbound"]["source_language"] = "".into();
+            self.draft.data["inbound"]["source_language"] = "".into();
+            hint(ui, "Бесплатно: 150 минут распознавания в месяц. Язык определяется автоматически.");
         }
-        let message = match self.draft.engine(false) {
-            "soniox" => l.t(
-                "화자별 자막과 번역 음성을 지원합니다. 사용량에 따라 과금됩니다.",
-                "Speaker labels and translated speech. Usage-based billing.",
-                "話者別字幕と翻訳音声に対応。従量課金です。",
-                "提供说话人字幕和翻译语音，按用量计费。",
-            ),
-            "gemini" => l.t(
-                "Google AI Studio의 무료 등급 한도 안에서 사용할 수 있습니다.",
-                "Available within Google AI Studio’s free-tier limits.",
-                "Google AI Studio の無料枠で利用できます。",
-                "可在 Google AI Studio 免费层限额内使用。",
-            ),
-            "qwen" => l.t(
-                "Alibaba Cloud Model Studio에서 발급받은 키를 사용합니다.",
-                "Use an Alibaba Cloud Model Studio API key.",
-                "Alibaba Cloud Model Studio のキーを使用します。",
-                "使用阿里云百炼的 API 密钥。",
-            ),
-            _ => l.t(
-                "OpenAI API 키로 GPT 실시간 음성 번역을 연결합니다.",
-                "Connect GPT realtime translation with an OpenAI API key.",
-                "OpenAI のキーで GPT リアルタイム翻訳に接続します。",
-                "使用 OpenAI API 密钥连接 GPT 实时翻译。",
-            ),
-        };
-        hint(ui, message);
-        let p = self.draft.engine(false).to_owned();
-        self.key_editor(ui, &p);
-        if p == "soniox" || self.draft.engine(true) == "soniox" {
-            self.voices.panel(ui, &mut self.draft, l, &self.rt);
+        let local_source_required =
+            stt == "vosk" || self.draft.s("/translation/provider") == "argos";
+        // Microphone source is invariant: Russian. Only incoming local ASR needs
+        // a selectable language (English is the default fallback).
+        self.draft.data["outbound"]["source_language"] = "ru".into();
+        if local_source_required {
+            self.draft.data["inbound"]["source_language"] = "en".into();
+            if stt == "vosk" {
+                hint(ui, "Локально. Модель RU/EN: 40–45 МБ на диске, около 300 МБ ОЗУ на язык.");
+            } else {
+                hint(ui, "Argos требует исходный язык. Для речи игроков исходный язык по умолчанию — английский.");
+            }
+            hint(ui, "Речь игроков: исходный язык для локального распознавания закреплён на английском.");
         }
-        ui.collapsing(
-            l.t(
-                "자막 엔진 및 상세 옵션",
-                "Caption engine and advanced options",
-                "字幕エンジンと詳細設定",
-                "字幕引擎和高级选项",
-            ),
-            |ui| {
-                let path = "/inbound/provider";
-                let mut selected = self.draft.s(path).to_owned();
-                let same = l.t(
-                    "내 말 번역과 동일",
-                    "Same as outgoing",
-                    "送信側と同じ",
-                    "与语音翻译相同",
-                );
-                ComboBox::from_id_salt(path)
-                    .selected_text(if selected.is_empty() {
-                        same
-                    } else {
-                        engine_name(&selected)
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut selected, String::new(), same);
-                        for p in ENGINES {
-                            ui.selectable_value(&mut selected, p.into(), engine_name(p));
-                        }
-                    });
-                self.draft.data["inbound"]["provider"] = selected.clone().into();
-                if !selected.is_empty() && selected != p {
-                    self.key_editor(ui, &selected);
-                }
-                let inbound = self.draft.engine(true).to_owned();
-                for (direction, engine, label) in [
-                    (
-                        "outbound",
-                        p.as_str(),
-                        l.t(
-                            "내가 말하는 언어",
-                            "My spoken language",
-                            "自分が話す言語",
-                            "我说的语言",
-                        ),
-                    ),
-                    (
-                        "inbound",
-                        inbound.as_str(),
-                        l.t(
-                            "상대가 말하는 언어",
-                            "Other speakers’ language",
-                            "相手が話す言語",
-                            "对方说的语言",
-                        ),
-                    ),
-                ] {
-                    if engine == "qwen" && self.draft.s("/qwen/model").contains("3.5") {
-                        let mut current = self
-                            .draft
-                            .s(&format!("/{direction}/source_language"))
-                            .to_owned();
-                        let default = l.t(
-                            "기본값 (영어)",
-                            "Default (English)",
-                            "既定 (英語)",
-                            "默认 (英语)",
-                        );
-                        ui.horizontal(|ui| {
-                            ui.label(label);
-                            ComboBox::from_id_salt(("source-language", direction))
-                                .selected_text(named(or(lang_name(&current), default)))
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut current, String::new(), default);
-                                    for &(code, _) in LANGUAGES {
-                                        ui.selectable_value(
-                                            &mut current,
-                                            code.into(),
-                                            named(lang_name(code)),
-                                        );
-                                    }
-                                });
-                        });
-                        self.draft.data[direction]["source_language"] = current.into();
-                    }
-                }
-                if p == "gemini" || inbound == "gemini" {
-                    let model = self.draft.s("/model").to_owned();
-                    ComboBox::from_id_salt("gemini-model")
-                        .selected_text(format!("Gemini {}", self.draft.gemini_model()))
-                        .show_ui(ui, |ui| {
-                            for (id, name) in GEMINI_MODELS {
-                                let name = format!("Gemini {name}");
-                                if ui.selectable_label(model == id, name).clicked() {
-                                    self.draft.data["model"] = id.into();
-                                }
-                            }
-                        });
-                }
-                if p == "qwen" || inbound == "qwen" {
-                    let model = self.draft.s("/qwen/model").to_owned();
-                    ComboBox::from_id_salt("qwen-model")
-                        .selected_text(&model)
-                        .show_ui(ui, |ui| {
-                            for option in [
-                                "qwen3.8-livetranslate-flash-realtime",
-                                "qwen3.5-livetranslate-flash-realtime",
-                            ] {
-                                if ui.selectable_label(model == option, option).clicked() {
-                                    self.draft.data["qwen"]["model"] = option.into();
-                                }
-                            }
-                        });
-                    self.edit(ui, "/qwen/workspace_id", "Qwen workspace ID");
-                    self.edit(ui, "/qwen/endpoint", "Qwen region (intl / beijing)");
-                }
-                if p == "soniox" || inbound == "soniox" {
-                    self.check(
-                        ui,
-                        "/soniox/keep_speaker_context",
-                        l.t(
-                            "잠깐 멈춰도 화자 번호 유지",
-                            "Keep speaker IDs during pauses",
-                            "短い無音中は話者番号を保持",
-                            "短暂停顿时保留说话人编号",
-                        ),
-                    );
-                    self.check(
-                        ui,
-                        "/soniox/quick_endpoints",
-                        l.t(
-                            "문장을 더 빨리 확정 (더 잘게 나뉠 수 있음)",
-                            "Finalize sentences sooner (may split them more)",
-                            "文をより早く確定 (細かく分かれることがあります)",
-                            "更快确定句子 (可能分得更细)",
-                        ),
-                    );
-                    ui.collapsing(
-                        l.t(
-                            "목소리 이름이나 ID 직접 지정",
-                            "Enter voice name or ID",
-                            "音声名や ID を指定",
-                            "手动指定声音名称或 ID",
-                        ),
-                        |ui| self.edit(ui, "/soniox/voice", ""),
-                    );
-                }
-                self.edit(
-                    ui,
-                    "/outbound/glossary",
-                    l.t(
-                        "번역 용어 (원문=번역)",
-                        "Glossary (source=translation)",
-                        "用語集 (原文=訳文)",
-                        "术语 (原文=译文)",
-                    ),
-                );
-            },
-        );
+
+        ui.add_space(6.);
+        let mut translator = self.draft.s("/translation/provider").to_owned();
+        ui.horizontal(|ui| {
+            ui.label("Перевод");
+            ComboBox::from_id_salt("translation-provider")
+                .selected_text(match translator.as_str() {
+                    "google" => "Google Translate — без ключа",
+                    "mymemory" => "MyMemory — без ключа",
+                    "argos" => "Argos — офлайн",
+                    _ => "Google Translate — без ключа",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut translator, "google".into(), "Google Translate — без ключа");
+                    ui.selectable_value(&mut translator, "mymemory".into(), "MyMemory — без ключа");
+                    ui.selectable_value(&mut translator, "argos".into(), "Argos — офлайн");
+                });
+        });
+        self.draft.data["translation"]["provider"] = translator.clone().into();
+        match translator.as_str() {
+            "google" => hint(ui, "Без ключа. Используется неофициальный веб-интерфейс Google Translate; частые запросы могут ограничиваться."),
+            "mymemory" => hint(ui, "Без ключа. Анонимный лимит — 5 000 символов в сутки."),
+            "argos" => hint(ui, "Полностью офлайн после установки Argos Translate и языковых моделей."),
+            _ => {}
+        }
+
+        ui.add_space(6.);
+        let mut tts = self.draft.s("/tts/provider").to_owned();
+        ui.horizontal(|ui| {
+            ui.label("Озвучка");
+            ComboBox::from_id_salt("tts-provider")
+                .selected_text(if tts == "voicekit" { "Voice Kit — облако" } else { "RHVoice / SAPI — локально" })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut tts, "rhvoice".into(), "RHVoice / SAPI — локально");
+                    ui.selectable_value(&mut tts, "voicekit".into(), "Voice Kit — облако");
+                });
+        });
+        self.draft.data["tts"]["provider"] = tts.clone().into();
+        if tts == "voicekit" {
+            hint(ui, "Бесплатно: 5 000 символов синтеза в месяц. Используется тот же ключ Voice Kit.");
+        } else {
+            hint(ui, "Нужен установленный голос RHVoice в Windows SAPI. Интернет не нужен.");
+        }
+
+        if stt == "voicekit" || tts == "voicekit" {
+            ui.add_space(6.);
+            self.key_editor(ui);
+        }
     }
-    fn key_editor(&mut self, ui: &mut Ui, p: &str) {
-        let l = self.lang;
+
+    fn key_editor(&mut self, ui: &mut Ui) {
+        let title = "Ключ Voice Kit";
+        let url = "https://ttsapi.ru/account";
+        let path = Config::key_path("voicekit");
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(bold(&format!("{} API Key", engine_name(p)), 16.));
+                ui.label(bold(title, 15.));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.hyperlink_to(
-                        l.t(
-                            "키 발급 페이지 ↗",
-                            "Get API key ↗",
-                            "キーを取得 ↗",
-                            "获取密钥 ↗",
-                        ),
-                        match p {
-                            "gemini" => "https://aistudio.google.com/apikey",
-                            "soniox" => "https://console.soniox.com/",
-                            "openai" => "https://platform.openai.com/api-keys",
-                            _ if self.draft.s("/qwen/endpoint") == "beijing" => {
-                                "https://bailian.console.aliyun.com/?tab=model#/api-key"
-                            }
-                            _ => "https://modelstudio.console.alibabacloud.com/?tab=model#/api-key",
-                        },
-                    );
+                    ui.hyperlink_to("Получить ↗", url);
                 });
             });
-            self.edit(ui, &Config::key_path(p), "");
-            if self.draft.s(&Config::key_path(p)).is_empty() && !self.draft.key(p).is_empty() {
-                hint(
-                    ui,
-                    l.t(
-                        "환경 변수의 키를 사용합니다.",
-                        "Using key from environment.",
-                        "環境変数のキーを使用します。",
-                        "使用环境变量中的密钥。",
-                    ),
-                );
-            }
-            if p == "soniox" {
-                self.soniox_region(ui);
-            }
+            self.edit(ui, &path, "");
         });
     }
-    /// The region sits with the key because a Soniox key belongs to one region.
-    fn soniox_region(&mut self, ui: &mut Ui) {
-        let l = self.lang;
-        let regions = [
-            (
-                "",
-                l.t(
-                    "미국 (기본)",
-                    "United States (default)",
-                    "米国 (既定)",
-                    "美国 (默认)",
-                ),
-            ),
-            (
-                "eu",
-                l.t("유럽 (EU)", "European Union", "欧州 (EU)", "欧盟"),
-            ),
-            ("jp", l.t("일본", "Japan", "日本", "日本")),
-            ("in", l.t("인도", "India", "インド", "印度")),
-        ];
-        let saved = self.draft.s("/soniox/region").to_owned();
-        let region = regions.iter().find(|r| r.0 == saved).unwrap_or(&regions[0]);
-        ui.horizontal(|ui| {
-            ui.label(l.t("지역", "Region", "リージョン", "区域"));
-            ComboBox::from_id_salt("soniox-region")
-                .selected_text(region.1)
-                .show_ui(ui, |ui| {
-                    for (id, name) in regions {
-                        if ui.selectable_label(region.0 == id, name).clicked() {
-                            self.draft.data["soniox"]["region"] = id.into();
-                        }
-                    }
-                });
-        });
-        hint(
-            ui,
-            l.t(
-                "키는 발급한 Soniox 프로젝트의 지역에서만 쓸 수 있습니다. 가까운 지역의 프로젝트에서 받은 키일수록 응답이 빠릅니다.",
-                "A key works only in the region of the Soniox project that issued it. A key from a project in a nearer region answers sooner.",
-                "キーは、発行した Soniox プロジェクトのリージョンでのみ使えます。近いリージョンのプロジェクトのキーほど応答が速くなります。",
-                "密钥只能在签发它的 Soniox 项目所在区域使用。项目所在区域越近，响应越快。",
-            ),
-        );
-    }
+
     fn audio_form(&mut self, ui: &mut Ui, ctx: &Context) {
         let l = self.lang;
         hint(
@@ -1099,41 +899,15 @@ impl Studio {
                 self.device(ui, "/outbound/mic_device", true);
                 self.filter_form(ui, false);
                 self.device(ui, "/outbound/tts_device", false);
-                hint(ui,l.t("VB-Cable을 쓰면 여기는 CABLE Input, 대화 앱의 마이크는 CABLE Output으로 선택하세요.","For VB-Cable, select CABLE Input here and CABLE Output as the microphone in your chat app.","VB-Cable はここで CABLE Input、通話アプリのマイクで CABLE Output を選択します。","使用 VB-Cable 时，此处选择 CABLE Input，通话应用的麦克风选择 CABLE Output。"));
+                hint(ui, "Выход TTS можно направить на Voicemeeter Input или любое устройство. В голосовом приложении выбери соответствующий виртуальный микрофон.");
                 let mut volume = self.draft.voice_volume();
                 let mut monitor = self.draft.s("/outbound/monitor_device").to_owned();
-                ui.add_enabled_ui(self.cable() == Cable::Ready, |ui| {
-                    self.voice_controls(ui, &mut volume, &mut monitor)
-                });
+                self.voice_controls(ui, &mut volume, &mut monitor);
                 if volume != self.draft.voice_volume() {
                     self.draft.data["outbound"]["tts_gain"] = (f64::from(volume) / 100.).into();
                 }
                 self.draft.data["outbound"]["monitor_device"] = monitor.into();
-                if self.cable() == Cable::Missing {
-                    if ui
-                        .add_enabled(
-                            self.installer.is_none(),
-                            Button::new(l.t(
-                                "VB-Audio 공식 설치 프로그램 실행",
-                                "Run VB-Audio installer",
-                                "VB-Audio 公式セットアップを起動",
-                                "运行 VB-Audio 官方安装程序",
-                            )),
-                        )
-                        .clicked()
-                    {
-                        self.install_driver(ctx);
-                    }
-                    ui.hyperlink_to(
-                        l.t(
-                            "VB-Cable 설치 페이지 ↗",
-                            "Get VB-Cable ↗",
-                            "VB-Cable を入手 ↗",
-                            "获取 VB-Cable ↗",
-                        ),
-                        "https://vb-audio.com/Cable/",
-                    );
-                }
+                // External virtual cable installation is not part of VRCLT anymore.
             }
             if self.draft.b("/inbound/enabled") {
                 let p = self.draft.s("/inbound/process");
@@ -1160,14 +934,12 @@ impl Studio {
             ),
             |ui| {
                 if self.draft.s("/app/mode") == "vrchat" {
-                    let cable = self.cable();
-                    if let Some(text) = send_mode_control(ui, l, cable, &self.draft) {
-                        if !text && cable != Cable::Ready {
-                            self.voice_help = true;
-                        } else {
-                            self.draft.data["outbound"]["text_only"] = text.into();
-                        }
-                    }
+                    self.check(
+                        ui,
+                        "/outbound/voice_output",
+                        l.t("번역 음성 출력", "Play translated voice", "翻訳音声を再生", "播放翻译语音"),
+                    );
+                    self.draft.data["outbound"]["text_only"] = false.into();
                     self.check(
                         ui,
                         "/outbound/chatbox",
@@ -1269,21 +1041,14 @@ impl Studio {
                     self.start(ctx);
                 }
                 if ui
-                    .button(l.t("연결 설정", "Connections", "接続設定", "连接设置"))
+                    .button(l.t("설정", "Settings", "設定", "设置"))
                     .clicked()
                 {
-                    self.setup_page(2);
+                    self.setup_page(1);
                 }
             });
         });
         self.checklist(ui, ctx);
-        ui.label(bold(l.step(1), 16.));
-        if let Some(p) = engines(ui, self.cfg.engine(false), self.cfg.gemini_model(), l) {
-            self.setup_page(1);
-            self.draft.data["provider"] = p.into();
-            self.error.clear();
-        }
-        ui.add_space(5.);
         ui.columns(2, |cols| {
             let mut panels: [_; 2] = std::array::from_fn(|i| card_frame().begin(&mut cols[i]));
             for (i, panel) in panels.iter_mut().enumerate() {
@@ -1323,24 +1088,6 @@ impl Studio {
                 l.t("대화 자막", "Conversation", "会話字幕", "对话字幕"),
                 22.,
             ));
-            if self.cfg.speaker_ids(self.cfg.engine(true)) {
-                ui.label(
-                    RichText::new(l.t(
-                        "화자 분리 켜짐",
-                        "Speaker separation on",
-                        "話者分離オン",
-                        "说话人分离已开启",
-                    ))
-                    .size(13.)
-                    .color(MINT),
-                )
-                .on_hover_text(l.t(
-                    "화자 번호는 현재 연결에서 구분한 목소리입니다.",
-                    "Speaker numbers identify voices in this connection.",
-                    "話者番号は現在の接続内の声を区別します。",
-                    "说话人编号只在当前连接中区分声音。",
-                ));
-            }
             ui.checkbox(
                 &mut show_source,
                 l.t("원문 표시", "Show original", "原文を表示", "显示原文"),
@@ -1478,10 +1225,13 @@ impl Studio {
                     c.data[direction]["enabled"] = true.into();
                     *c.data.pointer_mut(path).unwrap() = (!on).into();
                     if self.save(c) {
-                        if self.running && !on && self.cfg.key(self.cfg.engine(inbound)).is_empty()
-                        {
-                            self.setup_page(1);
-                            self.error = l.key_needed().into();
+                        if self.running && !on {
+                            if let Err((page, error)) = Self::validate(&self.cfg, self.lang, self.cable()) {
+                                self.setup_page(page);
+                                self.error = error;
+                            } else {
+                                self.route(i, ctx);
+                            }
                         } else {
                             self.route(i, ctx);
                         }
@@ -1524,22 +1274,27 @@ impl Studio {
                     .size(13.)
                     .color(MUTE),
             );
-            ComboBox::from_id_salt(p)
-                .width(ui.available_width().min(240.))
-                .selected_text(named(lang_name(&current)))
-                .show_ui(ui, |ui| {
-                    for code in ["ko", "en", "ja", "zh-Hans", "zh-Hant"] {
-                        ui.selectable_value(&mut current, code.into(), named(lang_name(code)));
-                    }
-                    ui.separator();
-                    for &(code, _) in LANGUAGES {
-                        if crate::provider::supports_target(self.cfg.engine(inbound), code)
-                            && !["ko", "en", "ja", "zh-Hans", "zh-Hant"].contains(&code)
-                        {
-                            ui.selectable_value(&mut current, code.into(), named(lang_name(code)));
+            if inbound {
+                current = "ru".to_owned();
+                ui.label(named(lang_name_for("ru", l)));
+            } else {
+                ComboBox::from_id_salt(p)
+                    .width(ui.available_width().min(240.))
+                    .selected_text(named(lang_name_for(&current, l)))
+                    .show_ui(ui, |ui| {
+                        for code in ["ko", "en", "ja", "zh-Hans", "zh-Hant"] {
+                            ui.selectable_value(&mut current, code.into(), named(lang_name_for(code, l)));
                         }
-                    }
-                });
+                        ui.separator();
+                        for &(code, _) in LANGUAGES {
+                            if crate::provider::supports_target(self.cfg.engine(inbound), code)
+                                && !["ko", "en", "ja", "zh-Hans", "zh-Hant"].contains(&code)
+                            {
+                                ui.selectable_value(&mut current, code.into(), named(lang_name_for(code, l)));
+                            }
+                        }
+                    });
+            }
         });
         if current != self.cfg.s(p) {
             self.change_lane(i, p, current.into(), ctx);
@@ -1547,28 +1302,23 @@ impl Studio {
         let mut filter_on = self.cfg.b(Config::speech_filter_path(inbound));
         ui.horizontal_wrapped(|ui| {
             if ui.checkbox(&mut filter_on, l.speech_filter()).changed() {
-                self.toggle_filter_option(inbound, false);
+                self.toggle_filter_option(inbound);
             }
-            let mut gpu = self.cfg.b(Config::nemotron_path(inbound));
-            if filter_model_choice(ui, (inbound, "live"), &mut gpu, filter_on, l) {
-                self.toggle_filter_option(inbound, true);
-            }
+
         });
-        if !inbound && self.cfg.s("/app/mode") == "vrchat" {
-            if let Some(text) = send_mode_control(ui, l, self.cable(), &self.cfg) {
-                self.choose_text_mode(text, ctx);
-            }
-        } else if !inbound && self.cfg.b("/outbound/voice_output") && self.cable() != Cable::Ready {
+        if !inbound {
+            let mut voice_output = self.cfg.b("/outbound/voice_output");
             if ui
-                .link(l.t(
-                    "번역 음성 사용 안내",
-                    "Voice mode setup",
-                    "音声モードの案内",
-                    "语音模式设置",
-                ))
-                .clicked()
+                .checkbox(
+                    &mut voice_output,
+                    l.t("번역 음성 출력", "Play translated voice", "翻訳音声を再生", "播放翻译语音"),
+                )
+                .changed()
             {
-                self.voice_help = true;
+                self.change_lane(0, "/outbound/voice_output", voice_output.into(), ctx);
+            }
+            if self.cfg.b("/outbound/text_only") {
+                self.change_lane(0, "/outbound/text_only", false.into(), ctx);
             }
         }
 
@@ -1617,17 +1367,12 @@ impl Studio {
             let mut volume = self.volume();
             let mut monitor = self.cfg.s("/outbound/monitor_device").to_owned();
             let was = volume;
-            ui.add_enabled_ui(self.cable() == Cable::Ready, |ui| {
-                self.voice_controls(ui, &mut volume, &mut monitor)
-            });
+            self.voice_controls(ui, &mut volume, &mut monitor);
             if was != volume {
                 self.preview_volume(volume);
                 ctx.request_repaint_after(Duration::from_millis(220));
             }
             self.change_monitor(monitor);
-            if self.cable() == Cable::Ready && self.cfg.b("/outbound/text_only") {
-                hint(ui, l.text_only_audio_hint());
-            }
         }
     }
     fn lane_status(&mut self, ui: &mut Ui, i: usize) {
@@ -1638,12 +1383,6 @@ impl Studio {
             .as_ref()
             .map_or(0, |l| l.level.load(std::sync::atomic::Ordering::Relaxed));
         meter(ui, level, inbound);
-        if let Some(lane) = &lane {
-            let msg = lane.gpu_filter.lock().description(l);
-            if !msg.is_empty() {
-                ui.small(msg);
-            }
-        }
         let phase = lane.as_ref().map_or(Phase::Stopped, |lane| {
             let cap = *lane.capture.lock();
             if cap == Phase::Listening {
@@ -1670,12 +1409,6 @@ impl Studio {
                 Phase::Connecting => l.t("엔진 연결 중", "Connecting", "接続中", "正在连接"),
                 Phase::Live => l.t("엔진 연결됨", "Connected", "接続済み", "已连接"),
                 Phase::Retry => l.t("재연결 중", "Reconnecting", "再接続中", "重新连接中"),
-                _ if lane.as_ref().is_some_and(|l| !l.translating) => l.t(
-                    "VB-CABLE로 원래 목소리 전달",
-                    "Original microphone to VB-CABLE",
-                    "元の音声を VB-CABLE へ送信",
-                    "原声传至 VB-CABLE",
-                ),
                 _ => l.t("음성 대기", "Listening", "音声待機中", "等待语音"),
             })
             .size(14.)
@@ -1697,11 +1430,7 @@ impl Studio {
                 } else {
                     (network, 1)
                 };
-                let refused = n == 1 && crate::provider::key_rejected(&s);
                 ui.colored_label(ALERT, s);
-                if refused && self.cfg.engine(inbound) == "soniox" {
-                    hint(ui, l.soniox_region_check());
-                }
                 if ui
                     .link(l.t(
                         "연결 설정 열기",
@@ -1769,15 +1498,7 @@ impl Studio {
         *self.draft.data.pointer_mut(path).unwrap() = value.into();
     }
     fn filter_form(&mut self, ui: &mut Ui, inbound: bool) {
-        let l = self.lang;
-        self.check(ui, Config::speech_filter_path(inbound), l.speech_filter());
-        let path = Config::nemotron_path(inbound);
-        let mut gpu = self.draft.b(path);
-        let id = (["false", "true"][usize::from(inbound)], "setup");
-        let enabled = self.draft.b(Config::speech_filter_path(inbound));
-        if filter_model_choice(ui, id, &mut gpu, enabled, l) {
-            *self.draft.data.pointer_mut(path).unwrap() = gpu.into();
-        }
+        self.check(ui, Config::speech_filter_path(inbound), self.lang.speech_filter());
     }
     fn toggle_lane(&mut self, i: usize, ctx: &Context) {
         let path = Config::switch_path(i == 1);
@@ -1818,68 +1539,7 @@ impl Studio {
         });
     }
 }
-fn send_mode_control(ui: &mut Ui, l: Lang, cable: Cable, cfg: &Config) -> Option<bool> {
-    let text = cable.text_only(cfg);
-    let mut choice = None;
-    ui.horizontal_wrapped(|ui| {
-        hint(ui, l.t("보내는 방식", "Send as", "送信方法", "发送方式"));
-        let label = RichText::new(cable.voice_label(l));
-        let mut voice = ui.selectable_label(
-            !text,
-            if cable == Cable::Ready {
-                label
-            } else {
-                label.weak()
-            },
-        );
-        if cable != Cable::Ready {
-            voice = voice.on_hover_text(cable.guidance(l));
-        }
-        if voice.clicked() {
-            choice = Some(false);
-        }
-        if ui
-            .selectable_label(
-                text,
-                l.t("텍스트 모드", "Text only", "テキストモード", "文本模式"),
-            )
-            .clicked()
-        {
-            choice = Some(true);
-        }
-    });
-    choice
-}
-fn filter_model_choice(
-    ui: &mut Ui,
-    id: impl std::hash::Hash,
-    gpu: &mut bool,
-    enabled: bool,
-    l: Lang,
-) -> bool {
-    let previous = *gpu;
-    ui.add_enabled_ui(enabled, |ui| {
-        ComboBox::from_id_salt(id)
-            .selected_text(if !enabled {
-                l.original_audio()
-            } else if *gpu {
-                "Nemotron RE-USE (GPU)"
-            } else {
-                "DeepFilterNet3 (CPU)"
-            })
-            .show_ui(ui, |ui| {
-                ui.selectable_value(gpu, false, "DeepFilterNet3 (CPU)");
-                ui.selectable_value(gpu, true, "NVIDIA Nemotron RE-USE (GPU)");
-                ui.small(l.t(
-                    "처음에 약 68 MiB 다운로드. 음성은 0.7~1초 뒤에 전달됩니다.",
-                    "First use downloads 68 MiB. Audio is delayed by 0.7 to 1 second.",
-                    "初回に約68 MiBを取得。音声は0.7〜1秒遅れます。",
-                    "首次下载约 68 MiB，音频延迟 0.7 至 1 秒。",
-                ));
-            });
-    });
-    previous != *gpu
-}
+
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         apply_scripts(ctx, Scripts::of(&self.cfg, self.lang));
@@ -1902,21 +1562,8 @@ impl eframe::App for Studio {
                             self.cfg.data["outbound"]["text_only"].clone();
                     }
                 }
-                Action::SpeakerContext => {
-                    let mut c = self.cfg.clone();
-                    let on = !c.b("/soniox/keep_speaker_context");
-                    c.data["soniox"]["keep_speaker_context"] = on.into();
-                    if self.save(c) {
-                        self.draft.data["soniox"]["keep_speaker_context"] = on.into();
-                        for i in 0..2 {
-                            if self.cfg.engine(i == 1) == "soniox" {
-                                self.route(i, ctx);
-                            }
-                        }
-                    }
-                }
-                Action::Nemotron(inbound) => self.toggle_filter_option(inbound, true),
-                Action::SpeechFilter(inbound) => self.toggle_filter_option(inbound, false),
+
+                Action::SpeechFilter(inbound) => self.toggle_filter_option(inbound),
                 Action::StartSession => {
                     if Self::validate(&self.cfg, self.lang, self.cable()).is_err() {
                         ctx.send_viewport_cmd(ViewportCommand::Visible(true));
@@ -1979,16 +1626,9 @@ impl eframe::App for Studio {
                 Action::Language(s) => {
                     self.change_lane(0, "/outbound/target_language", s.into(), ctx)
                 }
-                Action::SubtitleLanguage(s) => {
-                    self.change_lane(1, "/inbound/target_language", s.into(), ctx)
+                Action::SubtitleLanguage(_) => {
+                    // Incoming player speech is always translated to Russian.
                 }
-            }
-        }
-        if let Some(result) = self.installer.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            self.installer = None;
-            match result {
-                Ok(()) => self.discover(ctx),
-                Err(e) => self.error = e.to_string(),
             }
         }
         if let Some(rx) = &self.devices_rx {
@@ -2045,7 +1685,6 @@ impl eframe::App for Studio {
             && self.tray.is_some()
             && self.cfg.s("/ui/close_action") == "tray"
         {
-            self.voices.close();
             self.checks.close();
             self.overlay.finish_edit();
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -2090,56 +1729,6 @@ impl eframe::App for Studio {
             });
         self.checkup_dialog(ctx);
         self.update_dialog(ctx);
-        if self.voice_help {
-            let l = self.lang;
-            let cable = self.cable();
-            let modal = Modal::new(Id::new("voice-cable-help")).show(ctx, |ui| {
-                ui.set_max_width(400.);
-                ui.heading(l.t("번역 음성", "Translated voice", "翻訳音声", "翻译语音"));
-                ui.label(cable.guidance(l));
-                ui.label(l.t(
-                    "텍스트 번역과 상대방 자막은 케이블 없이 사용할 수 있습니다.",
-                    "Text translation and incoming captions work without the cable.",
-                    "テキスト翻訳と相手の字幕はケーブルなしで使えます。",
-                    "文字翻译和对方字幕无需虚拟声卡。",
-                ));
-                ui.horizontal_wrapped(|ui| {
-                    if cable == Cable::Missing {
-                        ui.hyperlink_to(
-                            l.t(
-                                "VB-Audio 공식 설치 페이지",
-                                "VB-Audio download page",
-                                "VB-Audio 公式配布ページ",
-                                "VB-Audio 官方下载页",
-                            ),
-                            "https://vb-audio.com/Cable/",
-                        );
-                    }
-                    if ui
-                        .add_enabled(
-                            self.devices_rx.is_none(),
-                            Button::new(l.t(
-                                "장치 다시 찾기",
-                                "Refresh devices",
-                                "機器を再検出",
-                                "刷新设备",
-                            )),
-                        )
-                        .clicked()
-                    {
-                        self.discover(ctx);
-                    }
-                    if ui.button(l.t("닫기", "Close", "閉じる", "关闭")).clicked() {
-                        self.voice_help = false;
-                    }
-                });
-            });
-            if modal.should_close() {
-                self.voice_help = false;
-            }
-        }
-        self.voices
-            .dialog(ctx, &mut self.draft, self.lang, &self.rt);
         if self.about {
             Window::new("VRCLT")
                 .open(&mut self.about)
@@ -2152,10 +1741,6 @@ impl eframe::App for Studio {
                     ScrollArea::vertical().max_height(300.).show(ui, |ui| {
                         for (name, body) in [
                             ("VRCLT", include_str!("../LICENSE")),
-                            (
-                                "Nemotron RE-USE",
-                                include_str!("../licenses/nemotron-reuse.txt"),
-                            ),
                             ("audio.cpp", include_str!("../licenses/audiocpp.txt")),
                             ("Silero VAD", include_str!("../licenses/silero-vad.txt")),
                             ("ONNX Runtime", include_str!("../licenses/onnxruntime.txt")),
