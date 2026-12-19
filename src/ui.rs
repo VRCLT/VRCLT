@@ -272,7 +272,6 @@ impl Studio {
             ));
         }
         let mut voicekit_required = false;
-        let mut gigachat_required = false;
         for inbound in [false, true] {
             if !c.translation_active(inbound) { continue; }
             let speaks = if inbound {
@@ -282,7 +281,6 @@ impl Studio {
             };
             voicekit_required |= c.s("/stt/provider") != "vosk"
                 || (speaks && c.s("/tts/provider") == "voicekit");
-            gigachat_required |= c.s("/translation/provider") == "gigachat";
             if c.s("/stt/provider") == "vosk" || c.s("/translation/provider") == "argos" {
                 let source = c.s(Config::source_path(inbound));
                 if !matches!(source, "ru" | "en") {
@@ -301,9 +299,6 @@ impl Studio {
             {
                 return Err((1, "Voice Kit TTS не поддерживает выбранный язык. Выбери RHVoice или отключи озвучку.".into()));
             }
-        }
-        if gigachat_required && c.key("gigachat").is_empty() {
-            return Err((1, format!("GigaChat — {}", l.key_needed())));
         }
         if voicekit_required && c.key("voicekit").is_empty() {
             return Err((1, format!("Voice Kit — {}", l.key_needed())));
@@ -841,28 +836,25 @@ impl Studio {
             ui.label("Перевод");
             ComboBox::from_id_salt("translation-provider")
                 .selected_text(match translator.as_str() {
+                    "google" => "Google Translate — без ключа",
+                    "reverso" => "Reverso — без ключа",
                     "mymemory" => "MyMemory — без ключа",
                     "argos" => "Argos — офлайн",
-                    "gigachat_fallback" => "GigaChat → Argos (локально)",
-                    _ => "GigaChat",
+                    _ => "SimplyTranslate AI — бесплатно",
                 })
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut translator, "gigachat".into(), "GigaChat");
-                    ui.selectable_value(&mut translator, "gigachat_fallback".into(), "GigaChat → Argos (локально)");
+                    ui.selectable_value(&mut translator, "simplytranslate".into(), "SimplyTranslate AI — бесплатно");
+                    ui.selectable_value(&mut translator, "google".into(), "Google Translate — без ключа");
+                    ui.selectable_value(&mut translator, "reverso".into(), "Reverso — без ключа");
                     ui.selectable_value(&mut translator, "mymemory".into(), "MyMemory — без ключа");
                     ui.selectable_value(&mut translator, "argos".into(), "Argos — офлайн");
                 });
         });
         self.draft.data["translation"]["provider"] = translator.clone().into();
         match translator.as_str() {
-            "gigachat" => {
-                self.key_editor(ui, "gigachat");
-                hint(ui, "Freemium Lite: до 250 млн токенов в год, один поток. Только личное использование; нужен сертификат Минцифры.");
-            }
-            "gigachat_fallback" => {
-                self.key_editor(ui, "gigachat");
-                hint(ui, "При ошибке GigaChat сразу используется локальный Argos Translate.");
-            }
+            "simplytranslate" => hint(ui, "Бесплатный REST API без ключа: заявлено до 100 запросов в минуту и 5 000 символов на запрос. Сервис может включать защиту от автоматических запросов."),
+            "google" => hint(ui, "Без ключа. Используется неофициальный веб-интерфейс Google Translate; частые запросы могут ограничиваться."),
+            "reverso" => hint(ui, "Без ключа. Используется неофициальный публичный endpoint Reverso; он может измениться или перестать работать."),
             "mymemory" => hint(ui, "Без ключа. Анонимный лимит — 5 000 символов в сутки."),
             "argos" => hint(ui, "Полностью офлайн после установки Argos Translate и языковых моделей."),
             _ => {}
@@ -892,19 +884,14 @@ impl Studio {
         }
     }
 
-    fn key_editor(&mut self, ui: &mut Ui, provider: &str) {
-        let (title, url, path) = match provider {
-            "gigachat" => ("Ключ GigaChat", "https://developers.sber.ru/studio/", Config::key_path("gigachat")),
-            _ => ("Ключ Voice Kit", "https://ttsapi.ru/account", Config::key_path("voicekit")),
-        };
+    fn key_editor(&mut self, ui: &mut Ui, _provider: &str) {
+        let title = "Ключ Voice Kit";
+        let url = "https://ttsapi.ru/account";
+        let path = Config::key_path("voicekit");
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(bold(title, 15.));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if provider == "gigachat" {
-                        ui.hyperlink_to("Сертификат ↗", "https://developers.sber.ru/docs/ru/gigachat/certificates");
-                        ui.separator();
-                    }
                     ui.hyperlink_to("Получить ↗", url);
                 });
             });
