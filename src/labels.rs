@@ -112,7 +112,7 @@ fn russian<'a>(en: &'a str) -> Option<&'a str> {
         "Find my microphone" => "Найти микрофон",
         "For VB-Cable, select CABLE Input here and CABLE Output as the microphone in your chat app." => "Для VB-CABLE выберите здесь CABLE Input, а в игре — CABLE Output как микрофон.",
         "Found" => "Найдено",
-        "Free REST speech-to-text / text-to-speech · GigaChat or MyMemory translation" => "Бесплатные STT/TTS · перевод через GigaChat или MyMemory",
+        "Free REST speech-to-text / text-to-speech · SimplyTranslate AI, Google Translate or Reverso" => "Бесплатные STT/TTS · перевод через SimplyTranslate AI, Google Translate или Reverso",
         "Key required" => "Нужен ключ",
         "Me" => "Я",
         "Get VB-Cable ↗" => "Скачать VB-CABLE ↗",
@@ -251,7 +251,9 @@ fn russian<'a>(en: &'a str) -> Option<&'a str> {
 pub fn engine_name(p: &str) -> &'static str {
     match p {
         "voicekit" => "Voice Kit",
-        "gigachat" => "GigaChat",
+        "simplytranslate" => "SimplyTranslate AI",
+        "google" => "Google Translate",
+        "reverso" => "Reverso",
         "vosk" => "Vosk",
         "argos" => "Argos Translate",
         "mymemory" => "MyMemory",
