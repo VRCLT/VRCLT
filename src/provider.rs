@@ -37,10 +37,5 @@ pub async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
         lane.phase(Phase::Stopped);
         return;
     }
-    if cfg.s("/translation/provider") == "gigachat" && cfg.key("gigachat").is_empty() {
-        *lane.issue.lock() = "Не заполнен ключ GigaChat".into();
-        lane.phase(Phase::Stopped);
-        return;
-    }
     batch::supervise(cfg, lane, speak).await;
 }
