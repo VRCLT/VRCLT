@@ -1,5 +1,5 @@
 # VRCLT settings. User keys stay in %LOCALAPPDATA%\\vrclt\\config.yaml.
-config_version: 5
+config_version: 6
 
 stt:
   provider: voicekit          # voicekit (cloud) | vosk (offline, Russian/English)
@@ -8,11 +8,8 @@ voicekit:
   api_key: ""                 # VOICEKIT_API_KEY
   voice: preset_anna
 
-gigachat:
-  api_key: ""                 # GIGACHAT_API_KEY; Authorization Key from Sber
-
 translation:
-  provider: gigachat          # gigachat | gigachat_fallback | mymemory | argos
+  provider: simplytranslate  # simplytranslate | google | reverso | mymemory | argos
 
 tts:
   provider: rhvoice           # rhvoice (offline Windows SAPI) | voicekit
