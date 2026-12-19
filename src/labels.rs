@@ -28,7 +28,7 @@ impl Lang {
     pub fn step(self, i: usize) -> &'static str {
         match i {
             0 => self.t("Приложение", "Application", "", ""),
-            1 => self.t("Подключения", "Connections", "", ""),
+            1 => self.t("Параметры", "Settings", "", ""),
             _ => self.t("Аудиоустройства", "Audio devices", "", ""),
         }
     }
@@ -87,7 +87,7 @@ fn russian<'a>(en: &'a str) -> Option<&'a str> {
         "Configured" => "Настроено",
         "Connected" => "Подключено",
         "Connecting" => "Подключение",
-        "Connections" => "Подключения",
+        "Settings" => "Параметры",
         "Console" => "Консоль",
         "Console font" => "Шрифт консоли",
         "Conversation" => "Диалог",
@@ -112,7 +112,7 @@ fn russian<'a>(en: &'a str) -> Option<&'a str> {
         "Find my microphone" => "Найти микрофон",
         "For VB-Cable, select CABLE Input here and CABLE Output as the microphone in your chat app." => "Для VB-CABLE выберите здесь CABLE Input, а в игре — CABLE Output как микрофон.",
         "Found" => "Найдено",
-        "Free REST speech-to-text / text-to-speech · SimplyTranslate AI, Google Translate or Reverso" => "Бесплатные STT/TTS · перевод через SimplyTranslate AI, Google Translate или Reverso",
+        "Free REST speech-to-text / text-to-speech · Google Translate or MyMemory translation" => "Бесплатные STT/TTS · перевод через Google Translate или MyMemory",
         "Key required" => "Нужен ключ",
         "Me" => "Я",
         "Get VB-Cable ↗" => "Скачать VB-CABLE ↗",
@@ -222,7 +222,6 @@ fn russian<'a>(en: &'a str) -> Option<&'a str> {
         "Translation OFF (text output stopped)" => "Перевод ВЫКЛ (текст не отправляется)",
         "Translation OFF (voice passthrough)" => "Перевод ВЫКЛ (передаётся оригинал)",
         "Translation ON" => "Перевод ВКЛ",
-        "Translation console" => "Консоль перевода",
         "Translation engine" => "Движок перевода",
         "Translation language" => "Язык перевода",
         "Unavailable" => "Недоступно",
@@ -251,9 +250,7 @@ fn russian<'a>(en: &'a str) -> Option<&'a str> {
 pub fn engine_name(p: &str) -> &'static str {
     match p {
         "voicekit" => "Voice Kit",
-        "simplytranslate" => "SimplyTranslate AI",
         "google" => "Google Translate",
-        "reverso" => "Reverso",
         "vosk" => "Vosk",
         "argos" => "Argos Translate",
         "mymemory" => "MyMemory",
