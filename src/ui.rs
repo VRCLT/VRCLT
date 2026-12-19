@@ -880,11 +880,11 @@ impl Studio {
 
         if stt == "voicekit" || tts == "voicekit" {
             ui.add_space(6.);
-            self.key_editor(ui, "voicekit");
+            self.key_editor(ui);
         }
     }
 
-    fn key_editor(&mut self, ui: &mut Ui, _provider: &str) {
+    fn key_editor(&mut self, ui: &mut Ui) {
         let title = "Ключ Voice Kit";
         let url = "https://ttsapi.ru/account";
         let path = Config::key_path("voicekit");
