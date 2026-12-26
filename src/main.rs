@@ -10,6 +10,7 @@ mod provider;
 mod runtime;
 mod setup;
 mod theme;
+mod tray;
 mod ui;
 mod update;
 mod voices;

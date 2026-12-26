@@ -7,6 +7,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Release artifacts are attached to [GitHub Releases](https://github.com/VRCLT/VRCLT/releases)
 as a Windows x64 executable and a ZIP, each with its SHA-256 checksum.
 
+## [2.2.3] - 2026-12-26
+
+- Clicking the tray icon opens the console again after it was closed to the tray. A hidden window draws no frames, and the request to show it waited for the next frame, so neither mouse button did anything. The click now wakes the console the same way hotkeys and the headset menu do. A console minimized to the taskbar is restored too.
+- Right-clicking the tray icon opens a menu with **Open** and **Quit** in the interface language. **Quit** is the same as the button in the console: it ends the session and installs a downloaded update.
+
 ## [2.2.2] - 2026-12-11
 
 - Soniox translated voice starts while a long sentence is still being spoken. Soniox translates clause by clause, but its voice does not begin a short text until the text has ended, and VRCLT ended the text only with the sentence. A clause that ends in punctuation is now spoken as soon as its translation is final, and the next clause is synthesized in the meantime. With a 12-second sentence of four clauses (synthesized Korean speech translated to Japanese) the voice started 3.5 seconds sooner and finished 4.4 seconds sooner. A single short sentence is unchanged. Each clause is synthesized on its own, so the intonation starts again at each clause.
