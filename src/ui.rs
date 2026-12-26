@@ -10,6 +10,7 @@ use crate::{
     runtime::{Caption, Phase, Route},
     setup::Cable,
     theme::*,
+    tray::Tray,
 };
 use eframe::egui::*;
 use parking_lot::Mutex;
@@ -24,7 +25,6 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::{runtime::Runtime, task::JoinHandle};
-use tray_icon::{MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Live,
@@ -62,7 +62,7 @@ pub struct Studio {
     voice_help: bool,
     voices: crate::voices::Voices,
     held: bool,
-    tray: Option<TrayIcon>,
+    tray: Option<Tray>,
     overlay: subtitles::DesktopOverlay,
     vr: Option<crate::vr::Vr>,
     hotkeys: Option<crate::hotkeys::Hotkeys>,
@@ -95,30 +95,7 @@ impl Studio {
         let first =
             !path.exists() || (!cfg.b("/meta/setup_done") && cfg.key(cfg.engine(false)).is_empty());
         let (tx, events) = mpsc::channel();
-        let (notify, paint) = (tx.clone(), ctx.clone());
-        TrayIconEvent::set_event_handler(Some(move |e| {
-            if matches!(
-                e,
-                TrayIconEvent::Click {
-                    button_state: MouseButtonState::Up,
-                    ..
-                }
-            ) {
-                let _ = notify.send(Action::Show);
-                paint.send_viewport_cmd(ViewportCommand::Visible(true));
-                paint.send_viewport_cmd(ViewportCommand::Focus);
-                paint.request_repaint();
-            }
-        }));
-        let tray = tray_icon::Icon::from_rgba(icon.rgba, icon.width, icon.height)
-            .ok()
-            .and_then(|icon| {
-                TrayIconBuilder::new()
-                    .with_icon(icon)
-                    .with_tooltip("VRCLT")
-                    .build()
-                    .ok()
-            });
+        let tray = Tray::new(icon, lang, tx.clone(), ctx);
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -475,6 +452,9 @@ impl Studio {
         cfg.data["ui"]["lang"] = code.into();
         if self.save(cfg) {
             self.lang = Lang::new(code);
+            if let Some(tray) = &self.tray {
+                tray.set_language(self.lang);
+            }
             self.draft.data["ui"]["lang"] = code.into();
             self.update_vr();
         }
@@ -1880,6 +1860,12 @@ fn filter_model_choice(
     });
     previous != *gpu
 }
+/// Also restores a minimized console, which cannot take the focus.
+fn show_console(ctx: &Context) {
+    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+    ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd(ViewportCommand::Focus);
+}
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         apply_scripts(ctx, Scripts::of(&self.cfg, self.lang));
@@ -1919,14 +1905,17 @@ impl eframe::App for Studio {
                 Action::SpeechFilter(inbound) => self.toggle_filter_option(inbound, false),
                 Action::StartSession => {
                     if Self::validate(&self.cfg, self.lang, self.cable()).is_err() {
-                        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
-                        ctx.send_viewport_cmd(ViewportCommand::Focus);
+                        show_console(ctx);
                     }
                     self.start(ctx);
                 }
-                Action::Show => {
-                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                Action::Show => show_console(ctx),
+                Action::Quit => {
+                    self.exiting = true;
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                    // The next frame carries out the close, and a hidden console
+                    // draws no next frame by itself.
+                    platform::wake_console(ctx);
                 }
                 Action::Hold(v) => {
                     if self.held != v {
