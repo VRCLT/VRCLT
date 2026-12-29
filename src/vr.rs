@@ -4,6 +4,8 @@ mod menu;
 mod panel_ui;
 mod placement;
 mod pointer;
+mod sight;
+mod space;
 #[cfg(test)]
 mod tests;
 mod textures;
@@ -107,6 +109,7 @@ impl Vr {
                 "/wrist_ui/enabled",
                 "/steamvr/dashboard_panel",
                 "/overlay/enabled",
+                "/sight/enabled",
             ]
             .iter()
             .any(|k| cfg.b(k));
@@ -342,6 +345,13 @@ fn render(
                 platform::wake_console(ctx);
             }
         }
+        let headset = sight::Headset {
+            ov,
+            sys,
+            compositor: table(&session, vr::IVRCompositor_Version).ok(),
+        };
+        let mut seen = sight::Sight::new();
+        let mut hidden = false;
         let mut wrist = 0;
         let mut sub = 0;
         let mut dash = 0;
@@ -522,6 +532,25 @@ fn render(
                 }
                 if !active {
                     dash_pointer.clear();
+                }
+            }
+            let mut own: Vec<sight::OwnPanel> = Vec::new();
+            if caption_visible {
+                own.push((0, hands.captions, [hands.size.width, hands.size.height]));
+            }
+            if let Some(hand) = attached {
+                let tall = wrist_width * wrist::HEIGHT as f32 / wrist::WIDTH as f32;
+                own.push((hand, hands.watch, [wrist_width, tall]));
+            }
+            if seen.tick(&headset, &mut textures, c, dashboard, &own)? {
+                menu.dirty = true;
+                platform::wake_console(ctx);
+            }
+            if hidden != seen.hiding() {
+                hidden = !hidden;
+                let alpha = if hidden { 0. } else { 1. };
+                for h in [sub, laser, dot].into_iter().filter(|&h| h != 0) {
+                    check(ov.SetOverlayAlpha.unwrap()(h, alpha))?;
                 }
             }
             let hand = if wrist != 0 {
@@ -727,6 +756,7 @@ fn render(
                 let now = Instant::now();
                 let target = tracking.display(hand, looking, now);
                 let (visible_hand, alpha) = fade.sample(target, now);
+                let alpha = if hidden { 0. } else { alpha };
                 if alpha != last_wrist_alpha {
                     check(ov.SetOverlayAlpha.unwrap()(wrist, alpha))?;
                     last_wrist_alpha = alpha;
@@ -767,6 +797,7 @@ fn render(
         }
         for h in [dot, laser, thumb, dash, wrist, sub]
             .into_iter()
+            .chain(seen.handles())
             .filter(|&h| h != 0)
         {
             ov.DestroyOverlay.unwrap()(h);

@@ -198,6 +198,86 @@ impl TextRenderer {
         }
         (scripts, held.1.clone())
     }
+    fn sign(
+        &self,
+        fonts: &Fonts,
+        scripts: theme::Scripts,
+        text: &str,
+        size: f32,
+        width: f32,
+        color: Color32,
+    ) -> std::sync::Arc<egui::Galley> {
+        let mut job = LayoutJob::default();
+        job.append(
+            text,
+            0.,
+            TextFormat {
+                font_id: FontId::new(size, theme::family(text, scripts, true)),
+                color,
+                ..Default::default()
+            },
+        );
+        job.wrap.max_width = width;
+        fonts.layout_job(job)
+    }
+    /// The largest letters, between two sizes, with which `text` fits a space, and the
+    /// height it then takes. The smallest letters may need more than there is.
+    pub fn fit(&self, text: &str, width: f32, height: f32, largest: f32, least: f32) -> (f32, f32) {
+        let (scripts, fonts) = self.fonts();
+        fonts.begin_pass(1., 2048);
+        let lines = text.lines().count().max(1);
+        // A line broken for its last letter looks worse than somewhat smaller letters,
+        // so breaking lines only comes after that has been tried.
+        for (breaks, end) in [(false, largest * 0.62), (true, least)] {
+            let mut size = largest;
+            while size >= end {
+                let galley = self.sign(&fonts, scripts, text, size, width, Color32::WHITE);
+                if galley.size().y <= height && (breaks || galley.rows.len() <= lines) {
+                    return (size, galley.size().y);
+                }
+                size *= 0.92;
+            }
+        }
+        let galley = self.sign(&fonts, scripts, text, least, width, Color32::WHITE);
+        (least, galley.size().y)
+    }
+    pub fn write(
+        &self,
+        text: &str,
+        size: f32,
+        color: Color32,
+        centered: bool,
+        [width, height]: [usize; 2],
+        pad: usize,
+        pixels: &mut [Color32],
+    ) {
+        let (scripts, fonts) = self.fonts();
+        fonts.begin_pass(1., 2048);
+        let room = (width - pad * 2) as f32;
+        let galley = self.sign(&fonts, scripts, text, size, room, color);
+        let atlas = fonts.texture_atlas();
+        let guard = atlas.lock();
+        let mut y = (height as f32 - galley.size().y) / 2.;
+        for row in &galley.rows {
+            let left = if centered {
+                (room - row.rect.width()).max(0.) / 2.
+            } else {
+                0.
+            };
+            blit(
+                row,
+                &galley,
+                guard.image(),
+                pad as f32 + left,
+                y,
+                width,
+                height,
+                pixels,
+                self.subpixel,
+            );
+            y += row.rect.height();
+        }
+    }
     pub fn draw(
         &self,
         rows: &[Row],
