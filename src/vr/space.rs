@@ -38,6 +38,11 @@ impl Eye {
         let sy = top + (bottom - top) * y / self.picture.height as f32;
         self.pose.offset([sx * depth, sy * depth, -depth]).pos()
     }
+    /// Whether a place is inside the picture.
+    pub fn shows(&self, [x, y]: [f32; 2]) -> bool {
+        (0. ..self.picture.width as f32).contains(&x)
+            && (0. ..self.picture.height as f32).contains(&y)
+    }
     /// Where a point of the room is in the picture.
     pub fn project(&self, p: V3) -> Option<[f32; 2]> {
         let [x, y, z] = self.pose.inverse().offset(p).pos();
@@ -97,7 +102,7 @@ fn depth(eye: &Eye, other: &Eye, quad: &Quad, from: f32, to: f32) -> Option<f32>
         .iter()
         .enumerate()
         .max_by(|a, b| a.1.total_cmp(b.1))?;
-    if top < 0.6 {
+    if top < 0.7 {
         return None;
     }
     // Narrow in between the steps.
@@ -137,11 +142,16 @@ pub struct Surface {
     pub width: f32,
     pub height: f32,
 }
+/// How far away a text is, if both eyes agree on it.
+pub fn distance(eye: &Eye, other: &Eye, quad: &Quad) -> Option<f32> {
+    depth(eye, other, quad, -0.5, 0.5)
+}
 /// Finds the surface a text is written on. Text is on upright surfaces: that is
-/// what tells the tilt of the wall from the slant of the writing.
-pub fn locate(eye: &Eye, other: &Eye, quad: &Quad) -> Surface {
+/// what tells the tilt of the wall from the slant of the writing. `usual` is the
+/// distance to assume when the eyes do not tell.
+pub fn locate(eye: &Eye, other: &Eye, quad: &Quad, usual: f32) -> Surface {
     let eye_at = eye.pose.pos();
-    let whole = depth(eye, other, quad, -0.5, 0.5);
+    let whole = distance(eye, other, quad);
     let halves = depth(eye, other, quad, -0.5, 0.)
         .zip(depth(eye, other, quad, 0., 0.5))
         .map(|(l, r)| {
@@ -150,8 +160,7 @@ pub fn locate(eye: &Eye, other: &Eye, quad: &Quad) -> Surface {
                 eye.point(quad.at(0.25, 0.), r),
             )
         });
-    // Without a match, at a distance where reading is comfortable.
-    let distance = whole.unwrap_or(2.);
+    let distance = whole.unwrap_or(usual);
     let center = eye.point(quad.center, distance);
     let toward = unit(sub(eye_at, center)).unwrap_or([0., 0., 1.]);
     let along_view = unit(sub(
@@ -160,8 +169,17 @@ pub fn locate(eye: &Eye, other: &Eye, quad: &Quad) -> Surface {
     ))
     .unwrap_or([1., 0., 0.]);
     let up = [0., 1., 0.];
-    let slanted = halves.and_then(|(a, b)| {
-        let x = unit(sub(b, a))?;
+    // What an error of half a pixel between the eyes does to a distance. On a short
+    // text it would turn the label at random.
+    let apart = sub(other.pose.pos(), eye_at);
+    let pixel = (eye.slopes[1] - eye.slopes[0]).abs() / eye.picture.width as f32;
+    let blur = distance * distance * pixel * 0.5 / dot(apart, apart).sqrt().max(0.01);
+    let slanted = halves.filter(|_| whole.is_some()).and_then(|(a, b)| {
+        let span = sub(b, a);
+        if dot(span, span).sqrt() < blur * 3. {
+            return None;
+        }
+        let x = unit(span)?;
         let normal = unit(cross(x, up))?;
         // A surface seen almost edge-on could not have been read: a false match.
         (dot(normal, toward) > 0.25 && dot(x, along_view) > 0.2).then(|| {
@@ -196,6 +214,160 @@ pub fn locate(eye: &Eye, other: &Eye, quad: &Quad) -> Surface {
         height: size(hit(quad.at(0., -0.5)), hit(quad.at(0., 0.5))),
     }
 }
+/// Whether both eyes show the same moment. When the head turned between the two
+/// pictures, things sit higher or lower in one of them, which no distance explains.
+pub fn same_moment(eye: &Eye, other: &Eye) -> bool {
+    const ACROSS: usize = 6;
+    const DOWN: usize = 5;
+    const N: usize = 14;
+    const M: usize = 7;
+    const REACH: i32 = 14;
+    let small = |e: &Eye| Eye {
+        picture: crate::sight::reduced(&e.picture, 700).0,
+        slopes: e.slopes,
+        pose: e.pose,
+    };
+    let (eye, other) = (small(eye), small(other));
+    let (w, h) = (eye.picture.width as f32, eye.picture.height as f32);
+    let grey = |picture: &Picture, [x, y]: [f32; 2]| {
+        let [r, g, b] = picture.sample(x - 0.5, y - 0.5);
+        r * 0.299 + g * 0.587 + b * 0.114
+    };
+    let mut totals = [0f32; REACH as usize * 2 + 1];
+    let mut used = 0;
+    for i in 0..ACROSS * DOWN {
+        let quad = Quad {
+            center: [
+                w * (0.2 + 0.7 * (i % ACROSS) as f32 / (ACROSS - 1) as f32),
+                h * (0.15 + 0.7 * (i / ACROSS) as f32 / (DOWN - 1) as f32),
+            ],
+            width: 42.,
+            height: 28.,
+            angle: 0.,
+        };
+        let places: Vec<_> = (0..N * M)
+            .map(|i| {
+                quad.at(
+                    ((i % N) as f32 + 0.5) / N as f32 - 0.5,
+                    ((i / N) as f32 + 0.5) / M as f32 - 0.5,
+                )
+            })
+            .collect();
+        let own: Vec<f32> = places.iter().map(|&p| grey(&eye.picture, p)).collect();
+        let mean = own.iter().sum::<f32>() / own.len() as f32;
+        let spread = own.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / own.len() as f32;
+        if spread < 64. {
+            continue;
+        }
+        used += 1;
+        let mut best = [-1f32; REACH as usize * 2 + 1];
+        for step in 0..STEPS / 2 {
+            let near = step as f32 / (STEPS / 2 - 1) as f32;
+            let depth = 1. / (1. / FAR + (1. / NEAR - 1. / FAR) * near);
+            let Some(there) = places
+                .iter()
+                .map(|&p| other.project(eye.point(p, depth)))
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
+            if there
+                .iter()
+                .any(|q| q[0] < 0. || q[0] >= w.min(other.picture.width as f32))
+            {
+                continue;
+            }
+            for (i, best) in best.iter_mut().enumerate() {
+                let up = (i as i32 - REACH) as f32;
+                let theirs: Vec<f32> = there
+                    .iter()
+                    .map(|q| grey(&other.picture, [q[0], q[1] + up]))
+                    .collect();
+                *best = best.max(similar(&own, &theirs));
+            }
+        }
+        for (total, best) in totals.iter_mut().zip(best) {
+            *total += best;
+        }
+    }
+    let level = REACH as usize;
+    let straight = totals[level - 1..=level + 1]
+        .iter()
+        .copied()
+        .fold(f32::MIN, f32::max);
+    let shifted = totals.iter().copied().fold(f32::MIN, f32::max);
+    // A scene without detail says nothing.
+    used < 3 || shifted - straight < 0.06 * used as f32
+}
+/// Looks for a text again in a later picture, near where it was. `quad` is its place
+/// in `before`, `surface` its place in the room.
+pub fn again(before: &Eye, quad: &Quad, surface: &Surface, now: &Eye) -> Option<Quad> {
+    const N: usize = 40;
+    const M: usize = 10;
+    let grey = |picture: &Picture, [x, y]: [f32; 2]| {
+        let [r, g, b] = picture.sample(x - 0.5, y - 0.5);
+        r * 0.299 + g * 0.587 + b * 0.114
+    };
+    let place = |u: f32, v: f32| {
+        now.project(
+            surface
+                .pose
+                .offset([u * surface.width, -v * surface.height, 0.])
+                .pos(),
+        )
+    };
+    let mut own = Vec::with_capacity(N * M);
+    let mut there = Vec::with_capacity(N * M);
+    for i in 0..N * M {
+        let u = ((i % N) as f32 + 0.5) / N as f32 - 0.5;
+        let v = ((i / N) as f32 + 0.5) / M as f32 - 0.5;
+        own.push(grey(&before.picture, quad.at(u, v)));
+        there.push(place(u, v)?);
+    }
+    let score = |x: f32, y: f32| {
+        let theirs: Vec<f32> = there
+            .iter()
+            .map(|q| grey(&now.picture, [q[0] + x, q[1] + y]))
+            .collect();
+        similar(&own, &theirs)
+    };
+    let reach = (quad.height.min(quad.width) * 1.5).clamp(12., 90.);
+    let mut best = (score(0., 0.), 0., 0.);
+    let mut step = (quad.height.min(quad.width) / 14.).clamp(1., 4.);
+    let around = (reach / step) as i32;
+    for y in -around..=around {
+        for x in -around..=around {
+            let (x, y) = (x as f32 * step, y as f32 * step);
+            let s = score(x, y);
+            if s > best.0 {
+                best = (s, x, y);
+            }
+        }
+    }
+    while step > 0.3 {
+        step /= 2.;
+        let (_, cx, cy) = best;
+        for (x, y) in [(-1., 0.), (1., 0.), (0., -1.), (0., 1.)] {
+            let (x, y) = (cx + x * step, cy + y * step);
+            let s = score(x, y);
+            if s > best.0 {
+                best = (s, x, y);
+            }
+        }
+    }
+    if best.0 < 0.55 {
+        return None;
+    }
+    let corners = [(-0.5, 0.), (0.5, 0.), (0., -0.5), (0., 0.5)].map(|(u, v)| place(u, v));
+    let [Some(a), Some(b), Some(top), Some(bottom)] = corners else {
+        return None;
+    };
+    let shifted = |p: [f32; 2]| [p[0] + best.1, p[1] + best.2];
+    Some(Quad::around(
+        [a, b, top, bottom].map(shifted),
+        (b[1] - a[1]).atan2(b[0] - a[0]),
+    ))
+}
 impl Surface {
     /// Whether a place in an eye's picture shows this surface.
     pub fn covers(&self, eye: &Eye, [x, y]: [f32; 2]) -> bool {
@@ -210,6 +382,71 @@ impl Surface {
         let [u, v, _] = self.pose.inverse().offset(hit).pos();
         t > 0. && u.abs() <= self.width / 2. && v.abs() <= self.height / 2.
     }
+}
+
+/// How well a found surface agrees with the other eye, for measuring on a headset.
+#[cfg(test)]
+pub fn report(eye: &Eye, other: &Eye, quad: &Quad, found: &Surface) -> String {
+    let grey = |p: &Picture, [x, y]: [f32; 2]| {
+        let [r, g, b] = p.sample(x - 0.5, y - 0.5);
+        r * 0.299 + g * 0.587 + b * 0.114
+    };
+    let places: Vec<_> = (0..40 * 12)
+        .map(|i| {
+            quad.at(
+                ((i % 40) as f32 + 0.5) / 40. - 0.5,
+                ((i / 40) as f32 + 0.5) / 12. - 0.5,
+            )
+        })
+        .collect();
+    let own: Vec<f32> = places.iter().map(|&p| grey(&eye.picture, p)).collect();
+    // A free search, knowing nothing about the lenses.
+    let far = other
+        .project(eye.point(quad.center, 1000.))
+        .unwrap_or_default();
+    let (fx, fy) = (
+        (far[0] - quad.center[0]) as i32,
+        (far[1] - quad.center[1]) as i32,
+    );
+    let mut best = (-1., 0, 0);
+    let coarse = (-20..=20).flat_map(|y| (-130..=130).map(move |x| (fx - 200 + x * 3, fy + y * 3)));
+    for pass in 0..2 {
+        let (_, cx, cy) = best;
+        let fine = (-3..=3).flat_map(move |y| (-3..=3).map(move |x| (cx + x, cy + y)));
+        let places_to_try: Vec<(i32, i32)> = if pass == 0 {
+            coarse.clone().collect()
+        } else {
+            fine.collect()
+        };
+        for (dx, dy) in places_to_try {
+            let theirs: Vec<f32> = places
+                .iter()
+                .map(|p| grey(&other.picture, [p[0] + dx as f32, p[1] + dy as f32]))
+                .collect();
+            let s = similar(&own, &theirs);
+            if s > best.0 {
+                best = (s, dx, dy);
+            }
+        }
+    }
+    let there = other.project(found.pose.pos()).unwrap_or_default();
+    let d = |a, b| depth(eye, other, quad, a, b);
+    format!(
+        "free {:.2} ({}, {}) | far ({:.1}, {:.1}) label ({:.1}, {:.1}) | depth {:?} {:?} {:?} size {:.2}x{:.2} yaw {:.0}",
+        best.0,
+        best.1,
+        best.2,
+        far[0] - quad.center[0],
+        far[1] - quad.center[1],
+        there[0] - quad.center[0],
+        there[1] - quad.center[1],
+        d(-0.5, 0.5),
+        d(-0.5, 0.),
+        d(0., 0.5),
+        found.width,
+        found.height,
+        found.pose.0[0][2].atan2(found.pose.0[2][2]).to_degrees(),
+    )
 }
 
 #[cfg(test)]
@@ -289,7 +526,7 @@ mod tests {
                 ]
             };
             let quad = Quad::around([mid(0, 1), mid(1, 2), mid(2, 3), mid(3, 0)], angle);
-            let found = locate(&left, &right, &quad);
+            let found = locate(&left, &right, &quad, 2.);
             let off = sub(found.pose.pos(), at);
             assert!(dot(off, off).sqrt() < 0.12, "{yaw}: {off:?}");
             for axis in 0..3 {
@@ -301,6 +538,66 @@ mod tests {
             assert!((found.height - 0.2).abs() < 0.05, "{yaw}: {}", found.height);
             assert!(found.covers(&left, quad.center));
         }
+    }
+
+    #[test]
+    fn pictures_of_two_moments_are_told_apart() {
+        let sign = Surface {
+            pose: turned(10., 0., [0., 1.6, -1.5]),
+            width: 2.,
+            height: 1.6,
+        };
+        let eyes = |later: f32| {
+            let head = turned(0., 0., [0., 1.6, 0.]);
+            let left = see(head.offset([-0.032, 0., 0.]), &sign);
+            // The right eye is drawn with the head turned a little further, while
+            // everybody believes it was where it had been.
+            let moved = head.offset([0.032, 0., 0.]).compose(Pose::pitch(later));
+            let mut right = see(moved, &sign);
+            right.pose = head.offset([0.032, 0., 0.]);
+            (left, right)
+        };
+        let (left, right) = eyes(0.);
+        assert!(same_moment(&left, &right));
+        let (left, right) = eyes(1.2);
+        assert!(!same_moment(&left, &right));
+    }
+
+    #[test]
+    fn a_text_that_moved_is_followed() {
+        let sign = |x: f32, y: f32| Surface {
+            pose: turned(15., 0., [x, y, -1.5]),
+            width: 0.6,
+            height: 0.12,
+        };
+        let head = turned(0., 0., [0., 1.6, 0.]);
+        let look = |head: Pose, sign: &Surface| {
+            [-0.032, 0.032].map(|x| see(head.offset([x, 0., 0.]), sign))
+        };
+        let was = sign(0.1, 1.6);
+        let [left, _] = look(head, &was);
+        let place = |eye: &Eye, s: &Surface| {
+            let [a, b, c, d] = [[-0.3, 0.], [0.3, 0.], [0., 0.06], [0., -0.06]]
+                .map(|[x, y]| eye.project(s.pose.offset([x, y, 0.]).pos()).unwrap());
+            Quad::around([a, b, c, d], (b[1] - a[1]).atan2(b[0] - a[0]))
+        };
+        let quad = place(&left, &was);
+        // The head and the sign have both moved a little.
+        let is = sign(0.13, 1.62);
+        let [now, other] = look(turned(3., 1., [0.03, 1.61, 0.02]), &is);
+        let found = again(&left, &quad, &was, &now).unwrap();
+        let expected = place(&now, &is);
+        for i in 0..2 {
+            assert!(
+                (found.center[i] - expected.center[i]).abs() < 3.,
+                "{found:?} {expected:?}"
+            );
+        }
+        let at = sub(locate(&now, &other, &found, 2.).pose.pos(), is.pose.pos());
+        assert!(dot(at, at).sqrt() < 0.05, "{at:?}");
+        // Gone altogether.
+        let [now, _] = look(head, &sign(3., 1.6));
+        assert!(again(&left, &quad, &was, &now).is_none());
     }
 
     #[test]
@@ -320,7 +617,7 @@ mod tests {
             height: 5.,
             angle: 0.,
         };
-        let found = locate(&blank(0.), &blank(0.064), &quad);
+        let found = locate(&blank(0.), &blank(0.064), &quad, 2.);
         assert!((found.pose.pos()[2] + 2.).abs() < 0.01);
         assert!((found.pose.0[2][2] - 1.).abs() < 0.01);
         assert!((found.width - 0.8).abs() < 0.01 && (found.height - 0.2).abs() < 0.01);

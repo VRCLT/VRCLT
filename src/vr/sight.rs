@@ -2,8 +2,8 @@
 use super::{
     check,
     placement::Pose,
-    space::{Eye, Surface, locate},
-    textures::Textures,
+    space::{self, Eye, Surface, locate},
+    textures::{Mirror, Textures},
 };
 use crate::{
     captions::TextRenderer,
@@ -34,8 +34,12 @@ struct Shot {
     labels: Vec<(u64, Surface, String)>,
     /// Our own panels, whose text is not part of the world.
     panels: Vec<Surface>,
+    /// Whether to ask for another shot when the eyes show different moments.
+    picky: bool,
     cfg: Config,
 }
+/// What the eyes see now, and our own panels in it.
+type Glance = ([Eye; 2], Vec<Surface>);
 struct Found {
     label: Label,
     surface: Surface,
@@ -45,10 +49,21 @@ enum News {
     Found(Box<Found>),
     /// The text behind a label is still there.
     Same(u64),
+    /// The text behind a label is somewhere else now.
+    Gone(u64),
+    /// The worker waits for a glance at what there is now.
+    Look,
+    /// The eyes showed different moments.
+    Torn,
     Done(Option<String>),
 }
 
-fn work(shots: Receiver<Shot>, news: Sender<News>, wake: thread::Thread) {
+fn work(
+    shots: Receiver<Shot>,
+    glances: Receiver<Option<Glance>>,
+    news: Sender<News>,
+    wake: thread::Thread,
+) {
     let mut reader: Option<(PathBuf, Reader)> = None;
     let mut known = HashMap::new();
     let renderer = TextRenderer::for_headset();
@@ -71,7 +86,23 @@ fn work(shots: Receiver<Shot>, news: Sender<News>, wake: thread::Thread) {
             let _ = news.send(item);
             wake.unpark();
         };
-        let result = rt.block_on(read(&shot, &mut reader, &mut known, &renderer, &tell));
+        if shot.picky && !space::same_moment(&shot.eyes[0], &shot.eyes[1]) {
+            tell(News::Torn);
+            continue;
+        }
+        let glance = || {
+            while glances.try_recv().is_ok() {}
+            tell(News::Look);
+            glances.recv_timeout(Duration::from_secs(1)).ok().flatten()
+        };
+        let result = rt.block_on(read(
+            &shot,
+            &mut reader,
+            &mut known,
+            &renderer,
+            &tell,
+            &glance,
+        ));
         tell(News::Done(result.err().map(|e| format!("{e:#}"))));
     }
 }
@@ -82,6 +113,7 @@ async fn read(
     known: &mut HashMap<String, String>,
     renderer: &TextRenderer,
     tell: &dyn Fn(News),
+    glance: &dyn Fn() -> Option<Glance>,
 ) -> Result<()> {
     let cfg = &shot.cfg;
     if let Some(gap) = sight::missing(cfg) {
@@ -117,7 +149,24 @@ async fn read(
     let mut standing = Vec::new();
     let mut placed = Vec::new();
     let mut waiting = FuturesUnordered::new();
-    for block in sight::blocks(&lines) {
+    let blocks = sight::blocks(&lines);
+    // Where the eyes do not agree on a text, it is most likely as far away as the
+    // nearest text on which they do.
+    let distances: Vec<([f32; 2], f32)> = blocks
+        .iter()
+        .filter_map(|b| Some((b.quad.center, space::distance(eye, other, &b.quad)?)))
+        .collect();
+    let usual = |[x, y]: [f32; 2]| {
+        distances
+            .iter()
+            .min_by(|a, b| {
+                let far = |c: [f32; 2]| (c[0] - x).hypot(c[1] - y);
+                far(a.0).total_cmp(&far(b.0))
+            })
+            .map_or(2., |d| d.1)
+    };
+    let mut latest: Option<(Instant, Option<Glance>)> = None;
+    for block in blocks {
         if let Some((id, _, source)) = shot
             .labels
             .iter()
@@ -131,6 +180,16 @@ async fn read(
         }
         if !sight::wanted(&block.text, target) || waiting.len() >= MOST {
             continue;
+        }
+        // The same text right beside its label: a menu or a person moved.
+        for (id, surface, source) in &shot.labels {
+            let beside = eye.project(surface.pose.pos()).is_some_and(|[x, y]| {
+                let [cx, cy] = block.quad.center;
+                (x - cx).hypot(y - cy) < block.quad.width + block.quad.height
+            });
+            if beside && *source == block.text {
+                tell(News::Gone(*id));
+            }
         }
         let key = format!("{}\n{target}\n{}", cfg.translator(), block.text);
         let cached = known.get(&key).cloned();
@@ -159,7 +218,29 @@ async fn read(
             continue;
         }
         sight::remember(&block.text, &translation);
-        let mut surface = locate(eye, other, &block.quad);
+        let mut surface = locate(eye, other, &block.quad, usual(block.quad.center));
+        // Reading and translating took a while. Hang the label where the text is now.
+        if latest
+            .as_ref()
+            .is_none_or(|l| l.0.elapsed() > Duration::from_millis(400))
+        {
+            let seen = glance();
+            latest = Some((Instant::now(), seen));
+        }
+        if let Some((_, Some(([eye_now, other_now], panels)))) = &latest {
+            let covered = eye_now
+                .project(surface.pose.pos())
+                .is_none_or(|p| !eye_now.shows(p) || panels.iter().any(|s| s.covers(eye_now, p)));
+            if !covered {
+                let Some(quad) = space::again(eye, &block.quad, &surface, eye_now) else {
+                    continue;
+                };
+                let away: [f32; 3] =
+                    std::array::from_fn(|i| surface.pose.pos()[i] - eye_now.pose.pos()[i]);
+                let away = away.iter().map(|v| v * v).sum::<f32>().sqrt();
+                surface = locate(eye_now, other_now, &quad, away);
+            }
+        }
         let mut quad = block.quad;
         let line = if quad.vertical() {
             // Letters side by side need more room than a column gives them.
@@ -221,6 +302,39 @@ async fn read(
     failed.map_or(Ok(()), Err)
 }
 
+/// The part of the view where people read, for the left eye. The right eye needs a
+/// little more on the left, where near things appear to it.
+const READ: [[f32; 4]; 2] = [[-0.85, 0.85, 0.75, -0.75], [-1.1, 0.87, 0.78, -0.78]];
+/// What both eyes see now, with the head at `head`.
+fn look(
+    sys: &vr::VR_IVRSystem_FnTable,
+    mirror: &Mirror,
+    textures: &Textures,
+    head: Pose,
+) -> Result<[Eye; 2]> {
+    let mut slopes = [[0f32; 4]; 2];
+    let mut poses = [head; 2];
+    for i in 0..2 {
+        let mut s = [0f32; 4];
+        let to_head = unsafe {
+            let [a, b, c, d] = &mut s;
+            sys.GetProjectionRaw.unwrap()(i as i32, a, b, c, d);
+            sys.GetEyeToHeadTransform.unwrap()(i as i32)
+        };
+        ensure!(s[1] > s[0] && s[3] > s[2], "Unexpected headset projection");
+        // OpenVR calls the upper edge "bottom": its slopes grow upwards.
+        slopes[i] = [s[0], s[1], s[3], s[2]];
+        poses[i] = head.compose(Pose(to_head.m));
+    }
+    let [left, right] = textures.eyes(mirror, slopes, READ)?;
+    let eye = |(picture, slopes), pose| Eye {
+        picture,
+        slopes,
+        pose,
+    };
+    Ok([eye(left, poses[0]), eye(right, poses[1])])
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Phase {
     Idle,
@@ -244,8 +358,13 @@ pub struct Headset<'a> {
 /// Panels of ours that are visible: which device they hang on, and how.
 pub type OwnPanel = (u32, Pose, [f32; 2]);
 
-pub struct Sight {
-    worker: Option<(Sender<Shot>, Receiver<News>)>,
+struct Worker {
+    shots: Sender<Shot>,
+    glances: Sender<Option<Glance>>,
+    news: Receiver<News>,
+}
+pub struct Sight<'a> {
+    worker: Option<Worker>,
     hung: Vec<Hung>,
     spare: Vec<u64>,
     created: usize,
@@ -254,9 +373,15 @@ pub struct Sight {
     stale: bool,
     shown: usize,
     next: Instant,
-    head: Option<Pose>,
+    /// Where the head has been since when, give or take a little.
+    calm: Option<(Pose, Instant)>,
+    /// Held while reading: the compositor needs a moment to fill it.
+    mirror: Option<(Mirror<'a>, Instant)>,
+    /// Since when the worker waits for a glance.
+    glance: Option<Instant>,
+    tries: u8,
 }
-impl Sight {
+impl<'a> Sight<'a> {
     pub fn new() -> Self {
         Self {
             worker: None,
@@ -267,7 +392,10 @@ impl Sight {
             stale: false,
             shown: 0,
             next: Instant::now(),
-            head: None,
+            calm: None,
+            mirror: None,
+            glance: None,
+            tries: 0,
         }
     }
     /// Whether our panels should be out of the picture.
@@ -277,7 +405,7 @@ impl Sight {
     /// Returns whether what the screens say has changed.
     pub fn tick(
         &mut self,
-        vr: &Headset,
+        vr: &Headset<'a>,
         textures: &mut Textures,
         cfg: &Config,
         dashboard: bool,
@@ -291,6 +419,7 @@ impl Sight {
             }
             self.clear(vr.ov)?;
             self.worker = None;
+            self.mirror = None;
             self.phase = Phase::Idle;
             return Ok(sight::set_status(Status::Idle));
         }
@@ -350,8 +479,56 @@ impl Sight {
             }
         }
         let head = pose(0);
-        let still = head.zip(self.head).is_some_and(|(a, b)| steady(a, b));
-        self.head = head;
+        self.calm = head.map(|head| match self.calm {
+            Some((at, since)) if steady(head, at) => (at, since),
+            _ => (head, now),
+        });
+        // The picture is a few frames old: the head has to be where it was then.
+        let still = self
+            .calm
+            .is_some_and(|c| now - c.1 >= Duration::from_millis(100));
+        if self.phase == Phase::Idle {
+            self.mirror = None;
+            self.glance = None;
+        } else if self.mirror.is_none()
+            && let Some(compositor) = vr.compositor
+        {
+            match textures.mirror(compositor) {
+                Ok(mirror) => self.mirror = Some((mirror, now)),
+                Err(e) => changed |= self.fail(e),
+            }
+        }
+        let filled = self
+            .mirror
+            .as_ref()
+            .is_none_or(|m| now - m.1 >= Duration::from_millis(120));
+        // Our panels stay visible while labels go up.
+        let own = || -> Vec<Surface> {
+            panels
+                .iter()
+                .filter_map(|&(device, at, [width, height])| {
+                    Some(Surface {
+                        pose: pose(device)?.compose(at),
+                        width,
+                        height,
+                    })
+                })
+                .collect()
+        };
+        if let Some(since) = self.glance {
+            let ready = still && filled && !dashboard;
+            if ready || now - since > Duration::from_millis(600) {
+                self.glance = None;
+                let seen = head
+                    .filter(|_| ready)
+                    .zip(self.mirror.as_ref())
+                    .and_then(|(head, m)| look(vr.sys, &m.0, textures, head).ok())
+                    .map(|eyes| (eyes, own()));
+                if let Some(worker) = &self.worker {
+                    let _ = worker.glances.send(seen);
+                }
+            }
+        }
         match (self.phase, head) {
             (Phase::Waiting(_), _) if dashboard => {
                 self.phase = Phase::Waiting(now);
@@ -359,22 +536,14 @@ impl Sight {
             }
             (Phase::Waiting(since), Some(_)) => {
                 changed |= sight::set_status(Status::Reading);
-                if still || now - since > Duration::from_millis(1500) {
+                // Reading on its own can wait for a quiet moment.
+                let late = !always && now - since > Duration::from_secs(3);
+                if filled && (still || late) {
                     self.phase = Phase::Hiding(now);
                     if always {
                         // Panels blinking every few seconds would be worse than
                         // not reading behind them.
-                        let own = panels
-                            .iter()
-                            .filter_map(|&(device, at, [width, height])| {
-                                Some(Surface {
-                                    pose: pose(device)?.compose(at),
-                                    width,
-                                    height,
-                                })
-                            })
-                            .collect();
-                        changed |= self.shoot(vr, textures, cfg, head, own);
+                        changed |= self.shoot(vr, textures, cfg, head, own());
                     }
                 }
             }
@@ -392,7 +561,7 @@ impl Sight {
         until: Instant,
     ) -> Result<bool> {
         let mut changed = false;
-        while let Some(news) = self.worker.as_ref().and_then(|w| w.1.try_recv().ok()) {
+        while let Some(news) = self.worker.as_ref().and_then(|w| w.news.try_recv().ok()) {
             match news {
                 News::Found(found) if !self.stale && self.hung.len() < MOST => {
                     self.hang(ov, textures, *found, until)?;
@@ -404,7 +573,24 @@ impl Sight {
                         label.until = until;
                     }
                 }
+                News::Gone(id) => {
+                    if let Some(i) = self.hung.iter().position(|l| l.handle == id) {
+                        self.hung.remove(i);
+                        self.take_down(ov, id)?;
+                    }
+                }
+                News::Look => self.glance = Some(Instant::now()),
+                News::Torn => {
+                    self.tries += 1;
+                    self.phase = if self.stale {
+                        Phase::Idle
+                    } else {
+                        Phase::Waiting(Instant::now())
+                    };
+                    self.stale = false;
+                }
                 News::Done(error) => {
+                    self.tries = 0;
                     self.phase = Phase::Idle;
                     // Leave time for the game between two readings.
                     self.next = Instant::now()
@@ -431,51 +617,38 @@ impl Sight {
         self.shown = 0;
         self.stale = false;
         let shot = (|| {
-            let compositor = vr
-                .compositor
+            let (mirror, _) = self
+                .mirror
+                .as_ref()
                 .ok_or_else(|| anyhow!("SteamVR does not share the headset picture"))?;
             let head = head.ok_or_else(|| anyhow!("The headset is not tracked"))?;
-            let eye = |index: i32, whole: bool| -> Result<Eye> {
-                let mut s = [0f32; 4];
-                let to_head = unsafe {
-                    let [a, b, c, d] = &mut s;
-                    vr.sys.GetProjectionRaw.unwrap()(index, a, b, c, d);
-                    vr.sys.GetEyeToHeadTransform.unwrap()(index)
-                };
-                // OpenVR calls the upper edge "bottom": its slopes grow upwards.
-                let slopes = [s[0], s[1], s[3], s[2]];
-                ensure!(s[1] > s[0] && s[3] > s[2], "Unexpected headset projection");
-                let (picture, slopes) = textures.eye(compositor, index, slopes, whole)?;
-                Ok(Eye {
-                    picture,
-                    slopes,
-                    pose: head.compose(Pose(to_head.m)),
-                })
-            };
             Ok(Shot {
-                eyes: [
-                    eye(vr::EVREye_Eye_Left, false)?,
-                    eye(vr::EVREye_Eye_Right, true)?,
-                ],
+                eyes: look(vr.sys, mirror, textures, head)?,
                 labels: self
                     .hung
                     .iter()
                     .map(|l| (l.handle, l.surface, l.source.clone()))
                     .collect(),
                 panels,
+                picky: self.tries < 3,
                 cfg: cfg.clone(),
             })
         })();
         let sent = shot.and_then(|shot: Shot| {
             let worker = self.worker.get_or_insert_with(|| {
-                let (tx, shots) = channel();
-                let (news, rx) = channel();
+                let (shots, shots_in) = channel();
+                let (glances, glances_in) = channel();
+                let (news_out, news) = channel();
                 let wake = thread::current();
-                thread::spawn(move || work(shots, news, wake));
-                (tx, rx)
+                thread::spawn(move || work(shots_in, glances_in, news_out, wake));
+                Worker {
+                    shots,
+                    glances,
+                    news,
+                }
             });
             worker
-                .0
+                .shots
                 .send(shot)
                 .map_err(|_| anyhow!("The reader stopped"))
         });
@@ -484,13 +657,15 @@ impl Sight {
                 self.phase = Phase::Reading;
                 false
             }
-            Err(e) => {
-                self.worker = None;
-                self.phase = Phase::Idle;
-                self.next = Instant::now() + Duration::from_secs(10);
-                sight::set_status(Status::Failed(format!("{e:#}")))
-            }
+            Err(e) => self.fail(e),
         }
+    }
+    fn fail(&mut self, e: anyhow::Error) -> bool {
+        self.worker = None;
+        self.mirror = None;
+        self.phase = Phase::Idle;
+        self.next = Instant::now() + Duration::from_secs(10);
+        sight::set_status(Status::Failed(format!("{e:#}")))
     }
     fn hang(
         &mut self,
@@ -565,7 +740,7 @@ fn steady(a: Pose, b: Pose) -> bool {
         .map(|(a, b)| (a - b).powi(2))
         .sum();
     let facing: f32 = (0..3).map(|r| a.0[r][2] * b.0[r][2]).sum();
-    moved.sqrt() < 0.006 && facing > 0.4_f32.to_radians().cos()
+    moved.sqrt() < 0.006 && facing > 0.3_f32.to_radians().cos()
 }
 fn walking(sys: &vr::VR_IVRSystem_FnTable) -> bool {
     [1, 2].into_iter().any(|role| unsafe {
@@ -583,6 +758,98 @@ fn walking(sys: &vr::VR_IVRSystem_FnTable) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Prints measurements only: neither the picture nor its words leave the test.
+    #[test]
+    #[ignore = "requires a running SteamVR headset, and VRCLT_MODELS"]
+    fn measures_the_headset_view() -> Result<()> {
+        use crate::vr::{Session, table};
+        let mut err = 0;
+        unsafe { vr::VR_InitInternal(&mut err, vr::EVRApplicationType_VRApplication_Background) };
+        ensure!(err == 0, "OpenVR initialization error {err}");
+        let session = Session;
+        let ov = unsafe { table::<vr::VR_IVROverlay_FnTable>(&session, vr::IVROverlay_Version)? };
+        let sys = unsafe { table::<vr::VR_IVRSystem_FnTable>(&session, vr::IVRSystem_Version)? };
+        let compositor = unsafe { table(&session, vr::IVRCompositor_Version)? };
+        let textures = Textures::new(sys, ov)?;
+        let (mut w, mut h) = (0, 0);
+        unsafe { sys.GetRecommendedRenderTargetSize.unwrap()(&mut w, &mut h) };
+        println!("target {w}x{h}");
+        let folder = PathBuf::from(std::env::var_os("VRCLT_MODELS").unwrap());
+        let mut reader = Reader::open(&folder.join("ocr"))?;
+        let sum = |p: &Picture| {
+            let mut n = 0u64;
+            for y in (0..p.height).step_by(7) {
+                for x in (0..p.width).step_by(7) {
+                    n = n
+                        .wrapping_mul(31)
+                        .wrapping_add(p.pixel(x as i32, y as i32)[1].into());
+                }
+            }
+            n % 100_000
+        };
+        for _ in 0..3 {
+            let mirror = textures.mirror(compositor)?;
+            let begin = Instant::now();
+            for wait in [0, 0, 0, 0, 0, 100, 100] {
+                thread::sleep(Duration::from_millis(wait));
+                let at = begin.elapsed();
+                let [a, b] = look(sys, &mirror, &textures, Pose::IDENTITY)?;
+                println!("held {at:?}: {} {}", sum(&a.picture), sum(&b.picture));
+            }
+            drop(mirror);
+            thread::sleep(Duration::from_millis(500));
+        }
+        let mirror = textures.mirror(compositor)?;
+        for round in 0..4 {
+            let pose = |ahead: f32| {
+                let mut p =
+                    [vr::TrackedDevicePose_t::default(); vr::k_unMaxTrackedDeviceCount as usize];
+                unsafe {
+                    sys.GetDeviceToAbsoluteTrackingPose.unwrap()(
+                        vr::ETrackingUniverseOrigin_TrackingUniverseStanding,
+                        ahead,
+                        p.as_mut_ptr(),
+                        p.len() as u32,
+                    )
+                };
+                Pose(p[0].mDeviceToAbsoluteTracking.m)
+            };
+            let head = pose(0.);
+            let started = Instant::now();
+            let [left, right] = look(sys, &mirror, &textures, head)?;
+            println!(
+                "took {:?}, {}x{}",
+                started.elapsed(),
+                left.picture.width,
+                left.picture.height
+            );
+            let after = pose(0.);
+            println!(
+                "round {round} still {} same moment {}",
+                steady(head, after),
+                space::same_moment(&left, &right)
+            );
+            let lines = reader.read(&left.picture)?;
+            for b in sight::blocks(&lines).into_iter().take(9) {
+                let at = locate(&left, &right, &b.quad, 2.);
+                let q = &b.quad;
+                let n = b.text.chars().count();
+                println!(
+                    "  chars {n} lines {} at {:.0?} size {:.0}x{:.0} line {:.1} angle {:.1} -> {}",
+                    b.text.lines().count(),
+                    q.center,
+                    q.width,
+                    q.height,
+                    b.line,
+                    q.angle.to_degrees(),
+                    super::super::space::report(&left, &right, q, &at),
+                );
+            }
+            thread::sleep(Duration::from_millis(1500));
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_still_head_is_told_from_a_turning_one() {

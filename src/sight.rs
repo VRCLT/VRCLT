@@ -347,6 +347,8 @@ pub struct Look {
     /// Colours along the edge of the block, with their place in it (-0.5 to 0.5).
     paper: Vec<([f32; 2], [f32; 3])>,
     pub ink: [u8; 3],
+    /// Size for the letters of a translation, in lines of the original.
+    letters: f32,
 }
 fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt()
@@ -432,9 +434,49 @@ pub fn look(picture: &Picture, block: &Block) -> Look {
         };
     }
     Look {
+        letters: letters(picture, block, base, ink),
         paper,
         ink: ink.map(|v| v.round() as u8),
     }
+}
+/// The found lines have a margin that differs from sign to sign. Measuring how tall the
+/// letters really are gives the translation the size of the original.
+fn letters(picture: &Picture, block: &Block, paper: [f32; 3], ink: [f32; 3]) -> f32 {
+    const ROWS: usize = 40;
+    /// Height of a Hangul or Han letter in its font size.
+    const TALL: f32 = 0.88;
+    const USUAL: f32 = 0.8;
+    let toward: [f32; 3] = std::array::from_fn(|i| ink[i] - paper[i]);
+    let length: f32 = toward.iter().map(|v| v * v).sum();
+    if block.quad.vertical() || length < 1. {
+        return USUAL;
+    }
+    let mut found: Vec<f32> = block
+        .lines
+        .iter()
+        .filter_map(|q| {
+            let across = (q.width as usize).clamp(8, 400);
+            let inked = |row: &usize| {
+                let v = (*row as f32 + 0.5) / ROWS as f32 - 0.5;
+                let marks = (0..across)
+                    .filter(|i| {
+                        let [x, y] = q.at((*i as f32 + 0.5) / across as f32 - 0.5, v);
+                        let c = picture.sample(x - 0.5, y - 0.5);
+                        let along: f32 = (0..3).map(|i| (c[i] - paper[i]) * toward[i]).sum();
+                        along > length * 0.5
+                    })
+                    .count();
+                marks * 40 > across
+            };
+            let first = (0..ROWS).find(inked)?;
+            let last = (0..ROWS).rev().find(inked)?;
+            Some((last + 1 - first) as f32 / ROWS as f32 * q.height / block.line / TALL)
+        })
+        .collect();
+    found.sort_by(f32::total_cmp);
+    found
+        .get(found.len() / 2)
+        .map_or(USUAL, |v| v.clamp(0.55, 0.9))
 }
 impl Look {
     fn paper_at(&self, u: f32, v: f32) -> [f32; 3] {
@@ -485,8 +527,8 @@ pub fn draw(
         text,
         inner as f32,
         (room - pad * 2).max(1) as f32,
-        density * 0.80,
-        density * 0.46,
+        density * look.letters,
+        density * look.letters.min(0.46),
     );
     let height = room.max(needed.ceil() as usize + pad * 2);
     let stretch = room as f32 / height as f32;
@@ -628,6 +670,29 @@ mod tests {
         ] {
             assert_eq!(wanted(text, target), expected, "{text} -> {target}");
         }
+    }
+
+    #[test]
+    fn letters_follow_the_size_of_the_original() {
+        // Dark strokes of two heights in lines of the same height.
+        let size = |tall: usize| {
+            let (width, height) = (300, 100);
+            let mut picture = Picture {
+                width,
+                height,
+                rgb: vec![230; width * height * 3],
+            };
+            for y in 50 - tall / 2..50 + tall / 2 {
+                for x in (60..240).filter(|x| x % 12 < 5) {
+                    picture.rgb[(y * width + x) * 3..][..3].fill(20);
+                }
+            }
+            let block = blocks(&[line("看板", 150., 50., 200., 50.)]).remove(0);
+            look(&picture, &block).letters
+        };
+        let (small, large) = (size(30), size(38));
+        assert!((small - 30. / 50. / 0.88).abs() < 0.05, "{small}");
+        assert!((large - 38. / 50. / 0.88).abs() < 0.05, "{large}");
     }
 
     #[test]
