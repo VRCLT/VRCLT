@@ -112,7 +112,7 @@ hotkeys:                       # Windows global hotkeys for PC/desktop controls
   enabled_in_vr: true          # keep hotkeys active while SteamVR runs
   translation_toggle: Ctrl+Alt+T
   subtitles_toggle: Ctrl+Alt+S
-  read_text: Ctrl+Alt+R        # translate the text in view
+  read_text: Ctrl+Alt+R        # screen translation
   translation_hold: ""         # hold to pause translation (passthrough); e.g. Ctrl+Alt+H
 
 outbound:                 # my voice -> others (VRChat hears the translation)

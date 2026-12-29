@@ -83,7 +83,7 @@ impl Lang {
         }
     }
     pub fn seen_text(self) -> &'static str {
-        self.t("보이는 글자", "Text in view", "見える文字", "看到的文字")
+        self.t("화면 번역", "Screen translation", "画面翻訳", "屏幕翻译")
     }
     pub fn read_now(self) -> &'static str {
         self.t(

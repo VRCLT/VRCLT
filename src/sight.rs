@@ -138,10 +138,10 @@ pub fn describe(cfg: &Config, l: Lang) -> String {
     match status() {
         Status::Idle if cfg.s("/sight/mode") == "always" => l
             .t(
-                "보이는 글자를 계속 읽습니다",
-                "Reading what comes into view",
-                "見える文字を読み続けます",
-                "持续读取看到的文字",
+                "화면을 계속 번역합니다",
+                "Translating what comes into view",
+                "画面を翻訳し続けます",
+                "持续翻译画面",
             )
             .into(),
         Status::Idle => l

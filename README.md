@@ -68,9 +68,9 @@ Show the original above a translation, change the font size or clear the convers
 
 ![SteamVR](docs/images/native-steamvr-dashboard-en.png)
 
-## Text in view
+## Screen translation
 
-Turn on **Text in view** in the console, on the wrist menu or on the SteamVR dashboard, then choose **Read the view** or press `Ctrl+Alt+R`. Translations cover the original or sit below it, and go away after a while or when you move with the stick. **Always** keeps reading what comes into view. The first use downloads the text recognition and translation models.
+Turn on **Screen translation** in the console, on the wrist menu or on the SteamVR dashboard, then choose **Read the view** or press `Ctrl+Alt+R`. Translations cover the original or sit below it, and go away after a while or when you move with the stick. **Always** keeps reading what comes into view. The first use downloads the text recognition and translation models.
 
 ## Models on this PC
 
