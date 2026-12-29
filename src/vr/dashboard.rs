@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     config::Config,
-    labels::{Lang, engine_name, lang_name},
+    labels::{Lang, engine_label, engine_name, lang_name},
     theme::{CANVAS, INK, LINE, MINT, MUTE, PAPER, SKY, SOFT, TEXT},
 };
 
@@ -116,6 +116,14 @@ pub(super) fn title(screen: Screen, l: Lang) -> &'static str {
             "相手の字幕言語",
             "对方字幕语言",
         ),
+        Screen::Sight => l.seen_text(),
+        Screen::SightLanguages { .. } => l.t(
+            "보이는 글자 언어",
+            "Language for text",
+            "見える文字の翻訳先",
+            "文字翻译语言",
+        ),
+        Screen::Engines => l.engines(),
         Screen::Settings => l.t("설정", "Settings", "設定", "设置"),
         Screen::Voice { .. } => l.voice_output(),
     }
@@ -131,6 +139,7 @@ pub fn layout(menu: &Menu, v: &View, l: Lang) -> Layout {
     ui.label(r(77, 18, 133, 62), "VRCLT", 40, true, TEXT);
     for (i, (dest, icon)) in [
         (Screen::Live, Icon::Talk),
+        (Screen::Sight, Icon::Sign),
         (Screen::Captions, Icon::Captions),
         (Screen::Microphones, Icon::Mic),
         (Screen::Placement, Icon::Placement),
@@ -140,35 +149,44 @@ pub fn layout(menu: &Menu, v: &View, l: Lang) -> Layout {
     .into_iter()
     .enumerate()
     {
-        let top = 101 + i as i32 * 49;
+        let top = 95 + i as i32 * 42;
         let selected = screen == dest
             || matches!(
                 (screen, dest),
                 (Screen::Voice { .. }, Screen::Voice { .. })
                     | (Screen::Languages { .. }, Screen::Live)
+                    | (Screen::SightLanguages { .. }, Screen::Sight)
             );
         ui.surface(
-            r(14, top, 198, 45),
+            r(14, top, 198, 39),
             10,
             if selected { SOFT } else { INK },
             None,
             Some(Command::Open(dest)),
         );
         if selected {
-            ui.fill(r(14, top + 12, 4, 25), 2, SKY);
+            ui.fill(r(14, top + 9, 4, 21), 2, SKY);
         }
-        ui.icon(30, top + 12, 24, icon, if selected { SKY } else { MUTE });
+        ui.icon(30, top + 8, 23, icon, if selected { SKY } else { MUTE });
         ui.label(
-            r(67, top, 136, 45),
+            r(67, top, 136, 39),
             title(dest, l),
             24,
             selected,
             if selected { TEXT } else { MUTE },
         );
     }
-    ui.fill(r(25, 398, 174, 1), 0, LINE);
+    ui.fill(r(25, 394, 174, 1), 0, LINE);
+    let engines = screen == Screen::Engines;
+    ui.surface(
+        r(14, 402, 198, 72),
+        10,
+        if engines { SOFT } else { INK },
+        None,
+        Some(Command::Open(Screen::Engines)),
+    );
     ui.label(
-        r(27, 404, 171, 30),
+        r(27, 406, 171, 30),
         l.t(
             "내 말 번역 엔진",
             "Voice engine",
@@ -180,8 +198,12 @@ pub fn layout(menu: &Menu, v: &View, l: Lang) -> Layout {
         MUTE,
     );
     ui.label(
-        r(27, 432, 178, 39),
-        engine_name(v.cfg.engine(false)),
+        r(27, 433, 178, 36),
+        if v.cfg.is_local(false) {
+            engine_label("local", l)
+        } else {
+            engine_name(v.cfg.engine(false))
+        },
         25,
         true,
         TEXT,

@@ -2,13 +2,16 @@
 //! so that it looks like it belongs there.
 pub mod ocr;
 
-use crate::{captions::TextRenderer, config::Config, local};
+use crate::{captions::TextRenderer, config::Config, labels::Lang, local};
 use eframe::egui::Color32;
 use ocr::{Line, Picture, Quad};
 use parking_lot::Mutex;
 use std::{
     collections::VecDeque,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 /// What the screens say about reading.
@@ -23,15 +26,36 @@ pub enum Status {
     Shown(usize),
     Failed(String),
 }
+/// The picture that was read last, without and with its translations.
+pub struct View {
+    pub before: Picture,
+    pub after: Picture,
+}
 #[derive(Default)]
 struct Shared {
     status: Status,
+    view: Option<Arc<View>>,
     /// Source and translation, newest first.
     recent: VecDeque<(String, String)>,
 }
 static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
 static REQUESTED: AtomicBool = AtomicBool::new(false);
 static CLEARED: AtomicBool = AtomicBool::new(false);
+static HEADSET: AtomicBool = AtomicBool::new(false);
+
+/// Whether there is a headset to read from.
+pub fn set_headset(ready: bool) {
+    HEADSET.store(ready, Ordering::Release);
+}
+pub fn headset() -> bool {
+    HEADSET.load(Ordering::Acquire)
+}
+pub fn view() -> Option<Arc<View>> {
+    SHARED.lock().as_ref()?.view.clone()
+}
+pub fn set_view(view: Option<View>) {
+    SHARED.lock().get_or_insert_default().view = view.map(Arc::new);
+}
 
 /// Asks the headset thread to read what is in view.
 pub fn request() {
@@ -82,6 +106,136 @@ pub fn missing(cfg: &Config) -> Option<local::Missing> {
     } else {
         Some(local::Missing::Model(reading.id))
     }
+}
+
+/// The state of reading, in the words of the screens.
+pub fn describe(cfg: &Config, l: Lang) -> String {
+    if missing(cfg).is_some() {
+        return l
+            .t(
+                "PC에서 모델을 먼저 준비해 주세요",
+                "Get the models ready on the PC first",
+                "先に PC でモデルを準備してください",
+                "请先在电脑上准备模型",
+            )
+            .into();
+    }
+    if !cfg.b("/sight/enabled") {
+        return l
+            .t("꺼져 있습니다", "Turned off", "オフです", "已关闭")
+            .into();
+    }
+    if !headset() {
+        return l
+            .t(
+                "SteamVR과 헤드셋이 켜지면 읽을 수 있습니다",
+                "Ready once SteamVR and the headset are on",
+                "SteamVR とヘッドセットを起動すると読み取れます",
+                "启动 SteamVR 和头显后即可读取",
+            )
+            .into();
+    }
+    match status() {
+        Status::Idle if cfg.s("/sight/mode") == "always" => l
+            .t(
+                "보이는 글자를 계속 읽습니다",
+                "Reading what comes into view",
+                "見える文字を読み続けます",
+                "持续读取看到的文字",
+            )
+            .into(),
+        Status::Idle => l
+            .t(
+                "읽을 준비가 됐습니다",
+                "Ready to read",
+                "読み取れます",
+                "可以读取",
+            )
+            .into(),
+        Status::Covered => l
+            .t(
+                "SteamVR 메뉴를 닫으면 읽습니다",
+                "Close the SteamVR menu to read",
+                "SteamVR メニューを閉じると読み取ります",
+                "关闭 SteamVR 菜单后开始读取",
+            )
+            .into(),
+        Status::Reading => l
+            .t("읽는 중입니다", "Reading", "読み取り中です", "正在读取")
+            .into(),
+        Status::Shown(0) => l
+            .t(
+                "번역할 글자를 찾지 못했습니다",
+                "Found nothing to translate",
+                "翻訳する文字が見つかりません",
+                "没有找到需要翻译的文字",
+            )
+            .into(),
+        Status::Shown(n) => match l {
+            Lang::Ko => format!("글 {n}곳을 번역했습니다"),
+            Lang::Ja => format!("{n} か所を翻訳しました"),
+            Lang::Zh => format!("已翻译 {n} 处文字"),
+            _ if n == 1 => "Translated 1 text".into(),
+            _ => format!("Translated {n} texts"),
+        },
+        Status::Failed(e) => e,
+    }
+}
+/// The models that must be fetched before text can be read and translated.
+pub fn needed(cfg: &Config) -> Vec<&'static local::Model> {
+    let folder = cfg.models_dir();
+    let mut ids = vec!["pp-ocr"];
+    if cfg.translator() != local::CUSTOM {
+        ids.extend(["llama.cpp", cfg.translator()]);
+    }
+    ids.into_iter()
+        .filter_map(local::model)
+        .filter(|m| !m.installed(&folder))
+        .collect()
+}
+/// One option of reading, changed from a screen in the headset or on the PC.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Change {
+    Enabled,
+    Mode,
+    Placement,
+    Target(String),
+    Translator(&'static str),
+}
+impl Change {
+    pub fn apply(&self, cfg: &mut Config) {
+        let swap = |now: &str, a: &str, b: &str| if now == a { b } else { a }.to_owned();
+        let sight = &cfg.data["sight"];
+        let text = |key: &str| sight[key].as_str().unwrap_or("").to_owned();
+        match self {
+            Self::Enabled => cfg.data["sight"]["enabled"] = (!cfg.b("/sight/enabled")).into(),
+            Self::Mode => {
+                cfg.data["sight"]["mode"] = swap(&text("mode"), "always", "press").into();
+            }
+            Self::Placement => {
+                cfg.data["sight"]["placement"] = swap(&text("placement"), "below", "cover").into();
+            }
+            Self::Target(code) => cfg.data["sight"]["target_language"] = code.clone().into(),
+            Self::Translator(id) => cfg.data["local"]["translator"] = (*id).into(),
+        }
+    }
+}
+pub fn translator_name(cfg: &Config, l: Lang) -> &'static str {
+    local::model(cfg.translator()).map_or_else(|| l.own_server(), |m| m.name)
+}
+/// The next translation model that is ready to use, for a button in the headset.
+pub fn next_translator(cfg: &Config) -> Option<&'static str> {
+    let folder = cfg.models_dir();
+    let mut ready: Vec<&'static str> = local::translators()
+        .filter(|m| m.installed(&folder))
+        .map(|m| m.id)
+        .collect();
+    if !cfg.s("/local/custom_url").is_empty() && !cfg.s("/local/custom_model").is_empty() {
+        ready.push(local::CUSTOM);
+    }
+    let now = ready.iter().position(|id| *id == cfg.translator());
+    let next = ready.get(now.map_or(0, |i| (i + 1) % ready.len()))?;
+    (*next != cfg.translator()).then_some(*next)
 }
 
 fn hangul(c: char) -> bool {
@@ -298,6 +452,7 @@ impl Look {
 }
 
 /// A drawn translation. `scale` is its size relative to the block it stands for.
+#[derive(Clone)]
 pub struct Label {
     pub width: usize,
     pub height: usize,
@@ -382,6 +537,63 @@ pub fn draw(
     }
 }
 
+/// Puts a label into a picture, `quad` being the place of the original text.
+pub fn paste(picture: &mut Picture, mut quad: Quad, label: &Label, cover: bool) {
+    let height = quad.height;
+    quad.width *= label.scale[0];
+    quad.height *= label.scale[1];
+    if !cover {
+        let down = (height + quad.height) / 2.;
+        quad.center = quad.at(0., down / quad.height.max(0.01));
+    }
+    let corners = quad.corners();
+    let range = |axis: usize, most: usize| {
+        let values = corners.map(|c| c[axis]);
+        let low = values.into_iter().fold(f32::MAX, f32::min).max(0.) as usize;
+        let high = values.into_iter().fold(0_f32, f32::max).ceil() as usize;
+        low..high.min(most)
+    };
+    for y in range(1, picture.height) {
+        for x in range(0, picture.width) {
+            let [a, b] = quad.local([x as f32 + 0.5, y as f32 + 0.5]);
+            let (u, v) = (a / quad.width + 0.5, b / quad.height + 0.5);
+            if !(0. ..1.).contains(&u) || !(0. ..1.).contains(&v) {
+                continue;
+            }
+            let i = ((v * label.height as f32) as usize * label.width
+                + (u * label.width as f32) as usize)
+                * 4;
+            let alpha = f32::from(label.rgba[i + 3]) / 255.;
+            for c in 0..3 {
+                let old = &mut picture.rgb[(y * picture.width + x) * 3 + c];
+                *old =
+                    (f32::from(*old) * (1. - alpha) + f32::from(label.rgba[i + c]) * alpha) as u8;
+            }
+        }
+    }
+}
+/// A smaller copy for a screen, and its size relative to `picture`.
+pub fn reduced(picture: &Picture, most: usize) -> (Picture, f32) {
+    let scale = (most as f32 / picture.width.max(1) as f32).min(1.);
+    let width = ((picture.width as f32 * scale) as usize).max(1);
+    let height = ((picture.height as f32 * scale) as usize).max(1);
+    let mut rgb = Vec::with_capacity(width * height * 3);
+    for y in 0..height {
+        for x in 0..width {
+            let at = |v: usize, d: f32| (v as f32 + d) / scale - 0.5;
+            let mut sum = [0.; 3];
+            for (dx, dy) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+                let c = picture.sample(at(x, dx), at(y, dy));
+                for i in 0..3 {
+                    sum[i] += c[i] / 4.;
+                }
+            }
+            rgb.extend(sum.map(|v| v.round() as u8));
+        }
+    }
+    (Picture { width, height, rgb }, scale)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,7 +607,6 @@ mod tests {
                 angle: 0.,
             },
             text: text.into(),
-            confidence: 0.9,
         }
     }
 
@@ -490,6 +701,10 @@ mod tests {
             height: image.height() as usize,
             rgb: image.as_raw().clone(),
         };
+        let mut after = Picture {
+            rgb: picture.rgb.clone(),
+            ..picture
+        };
         let mut reader = ocr::Reader::open(&cfg.models_dir().join("ocr")).unwrap();
         let renderer = TextRenderer::for_headset();
         for block in blocks(&reader.read(&picture).unwrap()) {
@@ -505,28 +720,9 @@ mod tests {
                 block.quad.height / block.line,
             ];
             let label = draw(&renderer, &look, size, &text, block.centered, true);
-            let mut quad = block.quad;
-            quad.width *= label.scale[0];
-            quad.height *= label.scale[1];
-            for y in 0..image.height() {
-                for x in 0..image.width() {
-                    let [a, b] = quad.local([x as f32 + 0.5, y as f32 + 0.5]);
-                    let (u, v) = (a / quad.width + 0.5, b / quad.height + 0.5);
-                    if (0. ..1.).contains(&u) && (0. ..1.).contains(&v) {
-                        let i = ((v * label.height as f32) as usize * label.width
-                            + (u * label.width as f32) as usize)
-                            * 4;
-                        let alpha = f32::from(label.rgba[i + 3]) / 255.;
-                        for c in 0..3 {
-                            let old = &mut image.get_pixel_mut(x, y).0[c];
-                            *old = (f32::from(*old) * (1. - alpha)
-                                + f32::from(label.rgba[i + c]) * alpha)
-                                as u8;
-                        }
-                    }
-                }
-            }
+            paste(&mut after, block.quad, &label, true);
         }
+        image.as_mut().copy_from_slice(&after.rgb);
         image.save(std::env::var_os("VRCLT_OUT").unwrap()).unwrap();
     }
 }

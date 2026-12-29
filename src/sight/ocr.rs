@@ -88,7 +88,6 @@ impl Quad {
 pub struct Line {
     pub quad: Quad,
     pub text: String,
-    pub confidence: f32,
 }
 
 pub struct Reader {
@@ -175,11 +174,7 @@ impl Reader {
             if let Some((text, confidence)) = best {
                 let text = text.trim().to_owned();
                 if confidence >= 0.6 && !text.is_empty() {
-                    lines.push(Line {
-                        quad,
-                        text,
-                        confidence,
-                    });
+                    lines.push(Line { quad, text });
                 }
             }
         }
@@ -453,7 +448,7 @@ mod tests {
             let lines = reader.read(&picture).unwrap();
             println!("{} lines in {:?}", lines.len(), started.elapsed());
             for l in &lines {
-                println!("{:.2} {:?} {:?}", l.confidence, l.text, l.quad);
+                println!("{:?} {:?}", l.text, l.quad);
             }
             assert!(!lines.is_empty());
         }

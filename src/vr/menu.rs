@@ -7,6 +7,10 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Open(Screen),
+    ReadText,
+    ClearText,
+    Sight(crate::sight::Change),
+    Engine(bool, &'static str),
     TextOnly(bool),
     Volume(i32),
     Monitor(String),
@@ -89,6 +93,15 @@ impl Menu {
                 return self.press(Command::Open(Screen::Voice { page: 0 }), view, dashboard);
             }
             Command::TextOnly(on) => return Some(Action::TextOnly(on)),
+            Command::ReadText => return Some(Action::ReadText),
+            Command::ClearText => crate::sight::clear(),
+            Command::Sight(change) => {
+                if matches!(change, crate::sight::Change::Target(_)) {
+                    self.press(Command::Open(Screen::Sight), view, dashboard);
+                }
+                return Some(Action::Sight(change));
+            }
+            Command::Engine(inbound, p) => return Some(Action::Engine(inbound, p)),
             Command::Volume(step) => return Some(Action::VoiceVolume(step)),
             Command::Monitor(name) => return Some(Action::VoiceMonitor(name)),
             Command::Session => return Some(Action::StartSession),
@@ -97,7 +110,7 @@ impl Menu {
             Command::Nemotron(inbound) => return Some(Action::Nemotron(inbound)),
             Command::SpeechFilter(inbound) => return Some(Action::SpeechFilter(inbound)),
             Command::Target(inbound, code) => {
-                if crate::provider::supports_target(view.cfg.engine(inbound), &code) {
+                if view.cfg.supports_target(inbound, &code) {
                     self.press(Command::Open(Screen::Live), view, dashboard);
                     return Some(if inbound {
                         Action::SubtitleLanguage(code)

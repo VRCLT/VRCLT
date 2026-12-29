@@ -9,7 +9,10 @@ use crate::{
     captions::TextRenderer,
     config::Config,
     local,
-    sight::{self, Label, Status, ocr::Reader},
+    sight::{
+        self, Block, Label, Status,
+        ocr::{Picture, Reader},
+    },
 };
 use anyhow::{Result, anyhow, ensure};
 use futures_util::{StreamExt, stream::FuturesUnordered};
@@ -99,6 +102,20 @@ async fn read(
     let target = cfg.s("/sight/target_language");
     let mut lines = reader.read(&eye.picture)?;
     lines.retain(|l| !shot.panels.iter().any(|p| p.covers(eye, l.quad.center)));
+    let cover = cfg.s("/sight/placement") != "below";
+    // Drawing one block, and where it goes in the picture the console shows.
+    let write = |block: &Block, translation: &str, size: [f32; 2]| {
+        sight::draw(
+            renderer,
+            &sight::look(&eye.picture, block),
+            size,
+            translation,
+            block.centered,
+            cover,
+        )
+    };
+    let mut standing = Vec::new();
+    let mut placed = Vec::new();
     let mut waiting = FuturesUnordered::new();
     for block in sight::blocks(&lines) {
         if let Some((id, _, source)) = shot
@@ -108,6 +125,7 @@ async fn read(
         {
             if *source == block.text {
                 tell(News::Same(*id));
+                standing.push(block);
             }
             continue;
         }
@@ -142,24 +160,23 @@ async fn read(
         }
         sight::remember(&block.text, &translation);
         let mut surface = locate(eye, other, &block.quad);
-        let line = if block.quad.vertical() {
+        let mut quad = block.quad;
+        let line = if quad.vertical() {
             // Letters side by side need more room than a column gives them.
             let line = surface.width;
             surface.width *= 2.5;
+            quad.width *= 2.5;
             line
         } else {
             surface.height * block.line / block.quad.height
         }
         .max(0.002);
-        let cover = cfg.s("/sight/placement") != "below";
-        let label = sight::draw(
-            renderer,
-            &sight::look(&eye.picture, &block),
-            [surface.width / line, surface.height / line],
+        let label = write(
+            &block,
             &translation,
-            block.centered,
-            cover,
+            [surface.width / line, surface.height / line],
         );
+        placed.push((quad, label.clone()));
         let below = surface.height / 2.;
         surface.width *= label.scale[0];
         surface.height *= label.scale[1];
@@ -171,6 +188,35 @@ async fn read(
             surface,
             source: block.text,
         })));
+    }
+    if !placed.is_empty() {
+        for block in standing {
+            let key = format!("{}\n{target}\n{}", cfg.translator(), block.text);
+            let Some(translation) = known.get(&key) else {
+                continue;
+            };
+            let mut quad = block.quad;
+            let line = if quad.vertical() {
+                quad.width *= 2.5;
+                block.quad.width
+            } else {
+                block.line
+            };
+            let label = write(&block, translation, [quad.width / line, quad.height / line]);
+            placed.push((quad, label));
+        }
+        let (before, scale) = sight::reduced(&eye.picture, 1200);
+        let mut after = Picture {
+            rgb: before.rgb.clone(),
+            ..before
+        };
+        for (mut quad, label) in placed {
+            quad.center = quad.center.map(|v| v * scale);
+            quad.width *= scale;
+            quad.height *= scale;
+            sight::paste(&mut after, quad, &label, cover);
+        }
+        sight::set_view(Some(sight::View { before, after }));
     }
     failed.map_or(Ok(()), Err)
 }

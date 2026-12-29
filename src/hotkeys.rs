@@ -57,7 +57,8 @@ pub struct Hotkeys {
     worker: Option<thread::JoinHandle<()>>,
 }
 impl Hotkeys {
-    pub fn start(c: &Config, tx: Sender<Action>, ctx: Context) -> Option<Self> {
+    /// Outside a session (`session` false) only reading text has a key.
+    pub fn start(c: &Config, session: bool, tx: Sender<Action>, ctx: Context) -> Option<Self> {
         if !c.b("/hotkeys/enabled") {
             return None;
         }
@@ -65,8 +66,17 @@ impl Hotkeys {
             "/hotkeys/translation_toggle",
             "/hotkeys/subtitles_toggle",
             "/hotkeys/translation_hold",
+            "/hotkeys/read_text",
         ]
-        .map(|p| chord(c.s(p)));
+        .map(|p| {
+            let reading = p.ends_with("read_text");
+            let wanted = if reading {
+                c.b("/sight/enabled")
+            } else {
+                session
+            };
+            chord(c.s(p)).filter(|_| wanted)
+        });
         let in_vr = c.b("/hotkeys/enabled_in_vr");
         let (id_tx, id_rx) = mpsc::channel();
         let worker = thread::spawn(move || unsafe {
@@ -97,6 +107,7 @@ impl Hotkeys {
                             SetTimer(ptr::null_mut(), 3, 30, None);
                             Action::Hold(true)
                         }
+                        4 => Action::ReadText,
                         _ => continue,
                     }
                 } else if msg.message == WM_TIMER
@@ -110,7 +121,7 @@ impl Hotkeys {
                 let _ = tx.send(a);
                 platform::wake_console(&ctx);
             }
-            for id in 1..=3 {
+            for id in 1..=4 {
                 UnregisterHotKey(ptr::null_mut(), id);
             }
         });

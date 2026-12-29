@@ -25,6 +25,8 @@ pub enum Icon {
     Check,
     Refresh,
     Wrist,
+    Sign,
+    Chip,
 }
 pub struct Renderer {
     regular: FontRef<'static>,
@@ -245,6 +247,26 @@ impl Canvas {
                 }
             }
             Icon::Check => path(self, &[(4., 12.), (9., 17.), (20., 6.)]),
+            Icon::Sign => {
+                path(self, &[(3., 8.), (3., 4.), (7., 4.)]);
+                path(self, &[(17., 4.), (21., 4.), (21., 8.)]);
+                path(self, &[(21., 16.), (21., 20.), (17., 20.)]);
+                path(self, &[(7., 20.), (3., 20.), (3., 16.)]);
+                path(self, &[(8., 8.), (16., 8.)]);
+                path(self, &[(12., 8.), (12., 16.)]);
+            }
+            Icon::Chip => {
+                path(
+                    self,
+                    &[(6., 6.), (18., 6.), (18., 18.), (6., 18.), (6., 6.)],
+                );
+                for v in [9., 15.] {
+                    path(self, &[(v, 2.), (v, 5.)]);
+                    path(self, &[(v, 19.), (v, 22.)]);
+                    path(self, &[(2., v), (5., v)]);
+                    path(self, &[(19., v), (22., v)]);
+                }
+            }
             Icon::Wrist => {
                 path(
                     self,

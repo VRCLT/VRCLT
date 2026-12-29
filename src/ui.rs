@@ -1,10 +1,12 @@
 mod checkup;
+mod engines;
+mod sight;
 mod subtitles;
 mod updates;
 use crate::{
     audio,
-    config::{Config, ENGINES, GEMINI_MODELS},
-    labels::{LANGUAGES, Lang, engine_name, lang_name, or},
+    config::{Config, GEMINI_MODELS},
+    labels::{LANGUAGES, Lang, engine_label, engine_name, lang_name, or},
     osc::{self, Action},
     platform,
     runtime::{Caption, Phase, Route},
@@ -28,6 +30,9 @@ use tokio::{runtime::Runtime, task::JoinHandle};
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Live,
+    Sight,
+    Engines,
+    /// The application, the details of one engine, and the audio devices.
     Setup(usize),
 }
 pub struct Studio {
@@ -35,6 +40,12 @@ pub struct Studio {
     draft: Config,
     path: PathBuf,
     page: Page,
+    /// The engine whose details are open.
+    detail: &'static str,
+    server_open: bool,
+    terms: Option<&'static crate::local::Model>,
+    downloading: bool,
+    preview: sight::Preview,
     lang: Lang,
     checks: checkup::Checkup,
     osc_health: Arc<std::sync::atomic::AtomicU8>,
@@ -93,7 +104,7 @@ impl Studio {
         let lang = cfg.lang(&platform::locale());
         apply_scripts(ctx, Scripts::of(&cfg, lang));
         let first =
-            !path.exists() || (!cfg.b("/meta/setup_done") && cfg.key(cfg.engine(false)).is_empty());
+            !path.exists() || (!cfg.b("/meta/setup_done") && !cfg.engine_ready(cfg.engine(false)));
         let (tx, events) = mpsc::channel();
         let tray = Tray::new(icon, lang, tx.clone(), ctx);
         let rt = tokio::runtime::Builder::new_multi_thread()
@@ -107,6 +118,11 @@ impl Studio {
             cfg,
             path,
             page: Page::Live,
+            detail: "gemini",
+            server_open: false,
+            terms: None,
+            downloading: false,
+            preview: Default::default(),
             lang,
             checks: Default::default(),
             osc_health: Default::default(),
@@ -175,11 +191,28 @@ impl Studio {
         }
     }
     fn setup_page(&mut self, n: usize) {
-        if self.page == Page::Live {
+        if !matches!(self.page, Page::Setup(_)) {
             self.flush_volume();
             self.draft = self.cfg.clone();
         }
+        self.show_setup(n);
+    }
+    /// Step 1 is about one engine: the one that keeps the session from starting.
+    fn show_setup(&mut self, n: usize) {
         self.page = Page::Setup(n);
+        if n == 1 {
+            let c = &self.draft;
+            let p = [false, true]
+                .into_iter()
+                .filter(|i| c.translation_active(*i))
+                .map(|i| c.engine(i))
+                .find(|p| !c.engine_ready(p))
+                .unwrap_or(c.engine(false));
+            match crate::config::ENGINES.into_iter().find(|e| *e == p) {
+                Some("local") | None => self.page = Page::Engines,
+                Some(p) => self.detail = p,
+            }
+        }
     }
     fn volume(&self) -> i32 {
         self.pending_volume
@@ -266,12 +299,10 @@ impl Studio {
             ));
         }
         for i in [false, true] {
-            if c.translation_active(i) {
-                let p = c.engine(i);
-                let key = c.key(p);
-                if key.is_empty() || key.contains("://") {
-                    return Err((1, format!("{}  —  {}", engine_name(p), l.key_needed())));
-                }
+            if c.translation_active(i)
+                && let Some(gap) = engines::needs(c, i, l)
+            {
+                return Err((1, gap));
             }
         }
         Ok(())
@@ -340,10 +371,13 @@ impl Studio {
                 ctx.clone(),
             )));
         }
-        self.hotkeys = crate::hotkeys::Hotkeys::start(&self.cfg, self.tx.clone(), ctx.clone());
         self.start_vr(ctx);
     }
     fn start_vr(&mut self, ctx: &Context) {
+        // Registering a key again needs the old registration gone first.
+        self.hotkeys.take();
+        self.hotkeys =
+            crate::hotkeys::Hotkeys::start(&self.cfg, self.running, self.tx.clone(), ctx.clone());
         if self.vr.is_some() {
             self.update_vr();
             return;
@@ -415,7 +449,7 @@ impl Studio {
             *v = value;
         }
         if self.save(cfg) {
-            if self.page != Page::Live {
+            if matches!(self.page, Page::Setup(_) | Page::Engines) {
                 if let Some(draft) = self.draft.data.pointer_mut(path) {
                     *draft = self.cfg.data.pointer(path).unwrap().clone();
                 }
@@ -461,8 +495,8 @@ impl Studio {
     }
     fn finish_setup(&mut self, ctx: &Context) {
         if let Err((n, e)) = Self::validate(&self.draft, self.lang, self.cable()) {
+            self.show_setup(n);
             self.error = e;
-            self.page = Page::Setup(n);
             return;
         }
         self.draft.data["meta"]["setup_done"] = true.into();
@@ -660,25 +694,173 @@ impl Studio {
                 });
             });
     }
+    /// The menu on the left: each part of the app with its state.
+    fn side(&mut self, ctx: &Context) {
+        let l = self.lang;
+        let mut engines: Vec<&str> = Vec::new();
+        for inbound in [false, true] {
+            let name = engine_label(self.cfg.engine(inbound), l);
+            if !engines.contains(&name) {
+                engines.push(name);
+            }
+        }
+        let fine = self.setup_is_fine();
+        let engines_fine = [false, true]
+            .into_iter()
+            .filter(|i| self.cfg.translation_active(*i))
+            .all(|i| self.cfg.engine_ready(self.cfg.engine(i)));
+        let on = self.cfg.b("/sight/enabled");
+        let rows = [
+            (
+                Page::Live,
+                l.t("대화", "Talk", "会話", "对话"),
+                if self.running {
+                    l.t("통역 중", "Translating", "通訳中", "翻译中").to_owned()
+                } else {
+                    l.t("대기 중", "Standby", "待機中", "待机").to_owned()
+                },
+                if self.running { SKY } else { MUTE },
+            ),
+            (
+                Page::Sight,
+                l.seen_text(),
+                match crate::sight::status() {
+                    _ if !on => l.t("꺼짐", "Off", "オフ", "已关闭").to_owned(),
+                    crate::sight::Status::Shown(n) if n > 0 => match l {
+                        Lang::Ko => format!("글 {n}곳"),
+                        Lang::Ja => format!("{n} か所"),
+                        Lang::Zh => format!("{n} 处"),
+                        _ => format!("{n} found"),
+                    },
+                    _ => l.t("켜짐", "On", "オン", "已开启").to_owned(),
+                },
+                if on { SAND } else { MUTE },
+            ),
+            (
+                Page::Engines,
+                l.engines(),
+                engines.join(" + "),
+                if engines_fine { MINT } else { ALERT },
+            ),
+            (
+                Page::Setup(2),
+                l.t("연결 설정", "Connections", "接続設定", "连接设置"),
+                if fine {
+                    l.t("정상", "Ready", "正常", "正常").to_owned()
+                } else {
+                    l.t("확인 필요", "Needs a look", "要確認", "需要检查")
+                        .to_owned()
+                },
+                if fine { MUTE } else { ALERT },
+            ),
+        ];
+        let width = if ctx.screen_rect().width() < 900. {
+            156.
+        } else {
+            190.
+        };
+        SidePanel::left("side")
+            .exact_width(width)
+            .resizable(false)
+            .frame(
+                Frame::new()
+                    .fill(INK)
+                    .inner_margin(Margin::symmetric(12, 16)),
+            )
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 5.;
+                for (page, name, state, color) in rows {
+                    let active = match (self.page, page) {
+                        (Page::Setup(1), Page::Engines) => true,
+                        (Page::Setup(1), _) => false,
+                        (Page::Setup(_), Page::Setup(_)) => true,
+                        (a, b) => a == b,
+                    };
+                    let (r, response) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 58.), Sense::click());
+                    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+                    if active || response.hovered() || response.has_focus() {
+                        ui.painter()
+                            .rect_filled(r, 8, if active { SOFT } else { NAV });
+                    }
+                    let p = ui.painter().with_clip_rect(r.shrink(4.));
+                    p.text(
+                        r.left_top() + vec2(12., 9.),
+                        Align2::LEFT_TOP,
+                        name,
+                        FontId::new(17., FontFamily::Name("Heading".into())),
+                        if active { TEXT } else { SIDE },
+                    );
+                    p.text(
+                        r.left_bottom() + vec2(12., -9.),
+                        Align2::LEFT_BOTTOM,
+                        &state,
+                        FontId::proportional(13.),
+                        color,
+                    );
+                    response.widget_info(|| {
+                        WidgetInfo::selected(WidgetType::SelectableLabel, true, active, name)
+                    });
+                    if response.clicked() && !active {
+                        self.error.clear();
+                        match page {
+                            Page::Engines => self.open_engines(),
+                            Page::Setup(n) => {
+                                // Leaving an engine's details drops what was not saved.
+                                self.page = Page::Live;
+                                self.setup_page(n);
+                            }
+                            page => self.page = page,
+                        }
+                    }
+                }
+                ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
+                    let size = vec2(ui.available_width(), 38.);
+                    if self.running {
+                        let stop = l.t("통역 중지", "Stop session", "通訳を停止", "停止翻译");
+                        if ui.add(Button::new(stop).min_size(size)).clicked() {
+                            self.stop();
+                            self.start_vr(ctx);
+                        }
+                    } else if ui
+                        .add(
+                            Button::new(bold(l.start(), 15.).color(INK))
+                                .fill(SKY)
+                                .stroke(Stroke::NONE)
+                                .corner_radius(7)
+                                .min_size(size),
+                        )
+                        .clicked()
+                    {
+                        self.start(ctx);
+                    }
+                });
+            });
+    }
     fn setup_view(&mut self, ui: &mut Ui, n: usize, ctx: &Context) {
         let l = self.lang;
         ui.horizontal(|ui| {
-            if ui
-                .button(l.t("← 콘솔", "← Console", "← コンソール", "← 控制台"))
-                .clicked()
-            {
-                self.page = Page::Live;
-                self.error.clear();
+            if n == 1 {
+                if ui.button(format!("← {}", l.engines())).clicked() {
+                    self.open_engines();
+                }
+                return;
             }
-            ui.separator();
-            for i in 0..3 {
+            for i in [0, 2] {
                 if ui.selectable_label(i == n, l.step(i)).clicked() {
                     self.page = Page::Setup(i);
                 }
             }
         });
-        ui.add_space(12.);
-        ui.label(bold(l.step(n), 25.));
+        ui.add_space(8.);
+        ui.label(bold(
+            if n == 1 {
+                engine_label(self.detail, l)
+            } else {
+                l.step(n)
+            },
+            25.,
+        ));
         ui.add_space(4.);
         match n {
             0 => self.profile_form(ui),
@@ -710,7 +892,7 @@ impl Studio {
                     .clicked()
                 && self.save(self.draft.clone())
             {
-                self.page = Page::Live;
+                self.page = if n == 1 { Page::Engines } else { Page::Live };
             }
         });
     }
@@ -783,11 +965,8 @@ impl Studio {
     }
     fn engine_form(&mut self, ui: &mut Ui) {
         let l = self.lang;
-        let picked = engines(ui, self.draft.engine(false), self.draft.gemini_model(), l);
-        if let Some(p) = picked {
-            self.draft.data["provider"] = p.into();
-        }
-        let message = match self.draft.engine(false) {
+        let p = self.detail;
+        let message = match p {
             "soniox" => l.t(
                 "화자별 자막과 번역 음성을 지원합니다. 사용량에 따라 과금됩니다.",
                 "Speaker labels and translated speech. Usage-based billing.",
@@ -814,48 +993,16 @@ impl Studio {
             ),
         };
         hint(ui, message);
-        let p = self.draft.engine(false).to_owned();
-        self.key_editor(ui, &p);
-        if p == "soniox" || self.draft.engine(true) == "soniox" {
+        self.key_editor(ui, p);
+        if p == "soniox" {
             self.voices.panel(ui, &mut self.draft, l, &self.rt);
         }
         ui.collapsing(
-            l.t(
-                "자막 엔진 및 상세 옵션",
-                "Caption engine and advanced options",
-                "字幕エンジンと詳細設定",
-                "字幕引擎和高级选项",
-            ),
+            l.t("상세 옵션", "Advanced options", "詳細設定", "高级选项"),
             |ui| {
-                let path = "/inbound/provider";
-                let mut selected = self.draft.s(path).to_owned();
-                let same = l.t(
-                    "내 말 번역과 동일",
-                    "Same as outgoing",
-                    "送信側と同じ",
-                    "与语音翻译相同",
-                );
-                ComboBox::from_id_salt(path)
-                    .selected_text(if selected.is_empty() {
-                        same
-                    } else {
-                        engine_name(&selected)
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut selected, String::new(), same);
-                        for p in ENGINES {
-                            ui.selectable_value(&mut selected, p.into(), engine_name(p));
-                        }
-                    });
-                self.draft.data["inbound"]["provider"] = selected.clone().into();
-                if !selected.is_empty() && selected != p {
-                    self.key_editor(ui, &selected);
-                }
-                let inbound = self.draft.engine(true).to_owned();
-                for (direction, engine, label) in [
+                for (direction, label) in [
                     (
                         "outbound",
-                        p.as_str(),
                         l.t(
                             "내가 말하는 언어",
                             "My spoken language",
@@ -865,7 +1012,6 @@ impl Studio {
                     ),
                     (
                         "inbound",
-                        inbound.as_str(),
                         l.t(
                             "상대가 말하는 언어",
                             "Other speakers’ language",
@@ -874,7 +1020,7 @@ impl Studio {
                         ),
                     ),
                 ] {
-                    if engine == "qwen" && self.draft.s("/qwen/model").contains("3.5") {
+                    if p == "qwen" && self.draft.s("/qwen/model").contains("3.5") {
                         let mut current = self
                             .draft
                             .s(&format!("/{direction}/source_language"))
@@ -903,7 +1049,7 @@ impl Studio {
                         self.draft.data[direction]["source_language"] = current.into();
                     }
                 }
-                if p == "gemini" || inbound == "gemini" {
+                if p == "gemini" {
                     let model = self.draft.s("/model").to_owned();
                     ComboBox::from_id_salt("gemini-model")
                         .selected_text(format!("Gemini {}", self.draft.gemini_model()))
@@ -916,7 +1062,7 @@ impl Studio {
                             }
                         });
                 }
-                if p == "qwen" || inbound == "qwen" {
+                if p == "qwen" {
                     let model = self.draft.s("/qwen/model").to_owned();
                     ComboBox::from_id_salt("qwen-model")
                         .selected_text(&model)
@@ -933,7 +1079,7 @@ impl Studio {
                     self.edit(ui, "/qwen/workspace_id", "Qwen workspace ID");
                     self.edit(ui, "/qwen/endpoint", "Qwen region (intl / beijing)");
                 }
-                if p == "soniox" || inbound == "soniox" {
+                if p == "soniox" {
                     self.check(
                         ui,
                         "/soniox/keep_speaker_context",
@@ -1236,33 +1382,8 @@ impl Studio {
                     }
                 }
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if self.running {
-                    if ui
-                        .button(l.t("통역 중지", "Stop session", "通訳を停止", "停止翻译"))
-                        .clicked()
-                    {
-                        self.stop();
-                        self.start_vr(ctx);
-                    }
-                } else if primary(ui, l.start()).clicked() {
-                    self.start(ctx);
-                }
-                if ui
-                    .button(l.t("연결 설정", "Connections", "接続設定", "连接设置"))
-                    .clicked()
-                {
-                    self.setup_page(2);
-                }
-            });
         });
         self.checklist(ui, ctx);
-        ui.label(bold(l.step(1), 16.));
-        if let Some(p) = engines(ui, self.cfg.engine(false), self.cfg.gemini_model(), l) {
-            self.setup_page(1);
-            self.draft.data["provider"] = p.into();
-            self.error.clear();
-        }
         ui.add_space(5.);
         ui.columns(2, |cols| {
             let mut panels: [_; 2] = std::array::from_fn(|i| card_frame().begin(&mut cols[i]));
@@ -1428,40 +1549,18 @@ impl Studio {
                 .rect_filled(r, 2, if inbound { MINT } else { SKY });
             ui.label(bold(name, 22.));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (r, response) = ui.allocate_exact_size(vec2(44., 25.), Sense::click());
                 let tint = if inbound { MINT } else { SKY };
-                ui.painter()
-                    .rect_filled(r, 13, if on { tint } else { LINE });
-                ui.painter().circle_filled(
-                    pos2(
-                        if on {
-                            r.right() - 12.5
-                        } else {
-                            r.left() + 12.5
-                        },
-                        r.center().y,
-                    ),
-                    8.5,
-                    if on { INK } else { MUTE },
-                );
-                response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, on, name));
-                if response.has_focus() {
-                    ui.painter().rect_stroke(
-                        r.expand(2.),
-                        14,
-                        Stroke::new(1_f32, SKY),
-                        StrokeKind::Outside,
-                    );
-                }
-                if response.on_hover_text(name).clicked() {
+                if sight::switch(ui, on, tint, name) {
                     let mut c = self.cfg.clone();
                     c.data[direction]["enabled"] = true.into();
                     *c.data.pointer_mut(path).unwrap() = (!on).into();
                     if self.save(c) {
-                        if self.running && !on && self.cfg.key(self.cfg.engine(inbound)).is_empty()
+                        if self.running
+                            && !on
+                            && let Some(gap) = engines::needs(&self.cfg, inbound, l)
                         {
                             self.setup_page(1);
-                            self.error = l.key_needed().into();
+                            self.error = gap;
                         } else {
                             self.route(i, ctx);
                         }
@@ -1513,7 +1612,7 @@ impl Studio {
                     }
                     ui.separator();
                     for &(code, _) in LANGUAGES {
-                        if crate::provider::supports_target(self.cfg.engine(inbound), code)
+                        if self.cfg.supports_target(inbound, code)
                             && !["ko", "en", "ja", "zh-Hans", "zh-Hant"].contains(&code)
                         {
                             ui.selectable_value(&mut current, code.into(), named(lang_name(code)));
@@ -1605,7 +1704,7 @@ impl Studio {
                 ctx.request_repaint_after(Duration::from_millis(220));
             }
             self.change_monitor(monitor);
-            if self.cable() == Cable::Ready && self.cfg.b("/outbound/text_only") {
+            if self.cable() == Cable::Ready && self.cfg.text_only() {
                 hint(ui, l.text_only_audio_hint());
             }
         }
@@ -1700,7 +1799,7 @@ impl Studio {
         if !label.is_empty() {
             ui.label(label);
         }
-        let password = path.ends_with("api_key");
+        let password = path.ends_with("_key");
         let mut s = self
             .draft
             .data
@@ -1875,6 +1974,14 @@ impl eframe::App for Studio {
         }
         while let Ok(a) = self.events.try_recv() {
             match a {
+                Action::ReadText => self.read_text(ctx),
+                Action::Sight(change) => self.change_sight(&change, ctx),
+                // Entering a key is for the PC; the headset offers what is ready.
+                Action::Engine(inbound, p) => {
+                    if self.cfg.engine_ready(p) {
+                        self.pick_engine(inbound, p, ctx);
+                    }
+                }
                 Action::Interface(code) => self.set_interface_language(code),
                 Action::VoiceVolume(delta) => {
                     self.preview_volume(self.volume() + delta);
@@ -1928,7 +2035,7 @@ impl eframe::App for Studio {
                     let mut next = self.cfg.clone();
                     placement.save_to(&mut next);
                     if self.save(next) {
-                        if self.page != Page::Live {
+                        if matches!(self.page, Page::Setup(_) | Page::Engines) {
                             placement.save_to(&mut self.draft);
                         }
                         self.update_vr();
@@ -1939,7 +2046,9 @@ impl eframe::App for Studio {
                         continue;
                     }
                     self.change_lane(0, "/outbound/mic_device", name.clone().into(), ctx);
-                    if self.page != Page::Live && self.cfg.s("/outbound/mic_device") == name {
+                    if matches!(self.page, Page::Setup(_) | Page::Engines)
+                        && self.cfg.s("/outbound/mic_device") == name
+                    {
                         self.draft.data["outbound"]["mic_device"] = name.into();
                     }
                 }
@@ -1947,7 +2056,7 @@ impl eframe::App for Studio {
                     let mut next = self.cfg.clone();
                     change.apply(&mut next);
                     if self.save(next) {
-                        if self.page != Page::Live {
+                        if matches!(self.page, Page::Setup(_) | Page::Engines) {
                             for key in match change {
                                 crate::vr::DisplayChange::Font(_) => &["font_size"][..],
                                 crate::vr::DisplayChange::Scale(_) => &["width_m", "height_m"][..],
@@ -2048,13 +2157,15 @@ impl eframe::App for Studio {
                 ctx.request_repaint_after(delay);
             }
         }
+        self.follow_downloads(ctx);
         self.title(ctx);
         self.footer(ctx);
+        self.side(ctx);
         CentralPanel::default()
             .frame(Frame::new().fill(CANVAS).inner_margin(Margin {
-                left: 26,
-                right: 26,
-                top: 20,
+                left: 22,
+                right: 22,
+                top: 18,
                 bottom: 8,
             }))
             .show(ctx, |ui| {
@@ -2063,6 +2174,8 @@ impl eframe::App for Studio {
                         "content",
                         match self.page {
                             Page::Live => 9,
+                            Page::Sight => 8,
+                            Page::Engines => 7,
                             Page::Setup(n) => n,
                         },
                     ))
@@ -2074,10 +2187,13 @@ impl eframe::App for Studio {
                         match self.page {
                             Page::Setup(n) => self.setup_view(ui, n, ctx),
                             Page::Live => self.dashboard(ui, ctx),
+                            Page::Sight => self.sight_page(ui, ctx),
+                            Page::Engines => self.engines_page(ui, ctx),
                         }
                     });
             });
         self.checkup_dialog(ctx);
+        self.terms_dialog(ctx);
         self.update_dialog(ctx);
         if self.voice_help {
             let l = self.lang;

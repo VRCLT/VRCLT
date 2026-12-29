@@ -304,22 +304,26 @@ impl Studio {
             .into_iter()
             .filter(|i| cfg.translation_active(*i));
         let any_engine = active.clone().next().is_some();
-        let missing = active
-            .map(|i| cfg.engine(i))
-            .find(|p| cfg.key(p).is_empty());
+        let missing = active.map(|i| cfg.engine(i)).find(|p| !cfg.engine_ready(p));
         add(
-            l.t("엔진 API 키", "Engine API key", "API キー", "引擎密钥"),
+            if cfg.is_local(false) || missing == Some("local") {
+                l.t("엔진 준비", "Engine", "エンジン", "引擎准备")
+            } else {
+                l.t("엔진 API 키", "Engine API key", "API キー", "引擎密钥")
+            },
             if !any_engine {
                 l.t("사용 안 함", "Not in use", "未使用", "未使用")
+            } else if missing == Some("local") {
+                l.t("모델 필요", "Needs models", "モデルが必要", "需要模型")
             } else if missing.is_some() {
                 l.t("입력 필요", "Missing key", "未入力", "缺少密钥")
             } else {
-                l.t("입력됨", "Configured", "入力済み", "已填写")
+                ready
             },
             missing.is_none(),
             missing
-                .map(engine_name)
-                .unwrap_or_else(|| engine_name(cfg.engine(false))),
+                .map(|p| engine_label(p, l))
+                .unwrap_or_else(|| engine_label(cfg.engine(false), l)),
             Fix::Key,
         );
         let cable = self.cable();
@@ -463,6 +467,13 @@ impl Studio {
             );
         }
         items
+    }
+    pub(super) fn setup_is_fine(&self) -> bool {
+        !self.devices_ready
+            || self
+                .check_items()
+                .iter()
+                .all(|c| c.ok || matches!(c.fix, Fix::Key))
     }
     pub(super) fn checklist(&mut self, ui: &mut Ui, ctx: &Context) {
         let l = self.lang;

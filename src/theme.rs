@@ -13,6 +13,8 @@ pub const TEXT: Color32 = Color32::from_rgb(237, 242, 247);
 pub const LINE: Color32 = Color32::from_rgb(62, 73, 92);
 pub const SKY: Color32 = Color32::from_rgb(152, 204, 248);
 pub const MINT: Color32 = Color32::from_rgb(140, 209, 196);
+pub const SIDE: Color32 = Color32::from_rgb(190, 199, 214);
+pub const SAND: Color32 = Color32::from_rgb(240, 201, 122);
 pub const SOFT: Color32 = Color32::from_rgb(44, 66, 87);
 pub const ALERT: Color32 = Color32::from_rgb(255, 181, 141);
 pub static CJK: &[u8] = include_bytes!("../assets/fonts/NotoSansCJKkr-Regular.otf");
@@ -375,82 +377,6 @@ pub fn choice(ui: &mut Ui, id: &str, title: &str, description: &str, selected: b
         p.rect_stroke(r.shrink(3.), 6, Stroke::new(1_f32, SKY), StrokeKind::Inside);
     }
     resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
-}
-pub fn engines(
-    ui: &mut Ui,
-    selected: &str,
-    gemini: &str,
-    l: crate::labels::Lang,
-) -> Option<&'static str> {
-    let mut picked = None;
-    ui.columns(4, |cols| {
-        for (col, (id, name, model, tag)) in cols.iter_mut().zip([
-            (
-                "soniox",
-                "Soniox",
-                "Speech-to-Text + TTS",
-                l.t("가장 추천", "Top pick", "一番おすすめ", "首选推荐"),
-            ),
-            (
-                "gemini",
-                "Gemini",
-                gemini,
-                l.t("무료 추천", "Free tier", "無料枠", "免费推荐"),
-            ),
-            ("qwen", "Qwen", "LiveTranslate", ""),
-            ("openai", "GPT", "OpenAI Realtime", ""),
-        ]) {
-            let active = selected == id;
-            let (r, response) =
-                col.allocate_exact_size(vec2(col.available_width(), 76.), Sense::click());
-            let p = col.painter();
-            let border = if active || response.has_focus() {
-                SKY
-            } else if response.hovered() {
-                MUTE
-            } else {
-                LINE
-            };
-            p.rect(
-                r,
-                7,
-                if active { SOFT } else { PAPER },
-                Stroke::new(if active { 1.6_f32 } else { 1_f32 }, border),
-                StrokeKind::Inside,
-            );
-            let x = r.left() + 14.;
-            let y = r.top() + 13.;
-            p.text(
-                pos2(x, y),
-                Align2::LEFT_TOP,
-                name,
-                FontId::new(24., FontFamily::Name("Heading".into())),
-                TEXT,
-            );
-            if !tag.is_empty() {
-                p.text(
-                    pos2(r.right() - 11., y + 2.),
-                    Align2::RIGHT_TOP,
-                    tag,
-                    FontId::proportional(12.),
-                    if id == "soniox" { MINT } else { SKY },
-                );
-            }
-            p.text(
-                pos2(x, r.bottom() - 12.),
-                Align2::LEFT_BOTTOM,
-                model,
-                FontId::proportional(14.),
-                MUTE,
-            );
-            response
-                .widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, active, name));
-            if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                picked = Some(id);
-            }
-        }
-    });
-    picked
 }
 pub fn meter(ui: &mut Ui, level: u32, inbound: bool) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::hover());

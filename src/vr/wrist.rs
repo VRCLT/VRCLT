@@ -9,8 +9,9 @@ use super::{
 };
 use crate::{
     config::Config,
-    labels::{LANGUAGES, Lang, lang_name, or},
-    theme::{CANVAS, INK, LINE, MINT, MUTE, PAPER, SKY, SOFT, TEXT},
+    labels::{LANGUAGES, Lang, engine_label, lang_name, or},
+    sight::{self, Change},
+    theme::{CANVAS, INK, LINE, MINT, MUTE, PAPER, SAND, SKY, SOFT, TEXT},
 };
 pub const WIDTH: i32 = 720;
 pub const HEIGHT: i32 = 480;
@@ -24,7 +25,10 @@ pub enum Screen {
     Microphones,
     Voice { page: usize },
     Languages { inbound: bool, page: usize },
+    SightLanguages { page: usize },
     Interface,
+    Sight,
+    Engines,
 }
 impl Layout {
     fn header(&mut self, menu: &Menu, v: &View, l: Lang) {
@@ -37,6 +41,7 @@ impl Layout {
                 "soniox" => "Soniox",
                 "openai" => "GPT",
                 "qwen" => "Qwen",
+                "local" => engine_label("local", l),
                 _ => "Gemini",
             },
             Screen::Captions => l.t("자막 설정", "Caption settings", "字幕設定", "字幕设置"),
@@ -91,22 +96,28 @@ impl Layout {
     fn footer(&mut self, screen: Screen, l: Lang) {
         self.fill(r(24, 394, 672, 1), 0, LINE);
         let live = matches!(screen, Screen::Live | Screen::Languages { .. });
+        let sight = matches!(screen, Screen::Sight | Screen::SightLanguages { .. });
         for (i, id, dest, active) in [
             (0, Icon::Talk, Screen::Live, live),
-            (1, Icon::Settings, Screen::Settings, !live),
+            (1, Icon::Sign, Screen::Sight, sight),
+            (2, Icon::Settings, Screen::Settings, !live && !sight),
         ] {
-            let x = 24 + i * 342;
+            let x = 24 + i * 228;
             self.button(
-                r(x, 407, 330, 54),
+                r(x, 407, 216, 54),
                 if active { SOFT } else { INK },
                 if active { Some(SKY) } else { Some(LINE) },
                 Command::Open(dest),
             );
-            self.icon(x + 44, 421, 26, id, if active { SKY } else { MUTE });
+            self.icon(x + 16, 421, 26, id, if active { SKY } else { MUTE });
             self.center(
-                r(x + 73, 409, 194, 50),
-                title(dest, l),
-                28,
+                r(x + 48, 409, 160, 50),
+                if dest == Screen::Live {
+                    l.t("대화", "Talk", "会話", "对话")
+                } else {
+                    title(dest, l)
+                },
+                27,
                 true,
                 if active { TEXT } else { MUTE },
             );
@@ -244,6 +255,13 @@ impl Layout {
                 MINT,
             ),
             (Icon::Globe, l.interface_language(), Screen::Interface, SKY),
+            (
+                Icon::Voice,
+                l.voice_output(),
+                Screen::Voice { page: 0 },
+                SKY,
+            ),
+            (Icon::Chip, l.engines(), Screen::Engines, MINT),
         ]
         .into_iter()
         .enumerate()
@@ -254,15 +272,154 @@ impl Layout {
             self.icon(x + 17, y + 25, 31, id, color);
             self.label(r(x + 62, y + 8, 252, 66), label, 31, true, TEXT);
         }
+    }
+    fn option(&mut self, x: i32, y: i32, label: &str, value: &str, cmd: Option<Command>) {
+        let ready = cmd.is_some();
+        self.surface(r(x, y, 328, 72), 12, PAPER, Some(LINE), cmd);
+        self.label(r(x + 16, y + 5, 280, 27), label, 20, false, MUTE);
+        self.label(
+            r(x + 16, y + 29, 266, 39),
+            value,
+            29,
+            true,
+            if ready { TEXT } else { MUTE },
+        );
+        if ready {
+            self.icon(x + 291, y + 26, 21, Icon::Chevron, SAND);
+        }
+    }
+    fn sight(&mut self, v: &View, l: Lang) {
+        let c = &v.cfg;
+        let on = c.b("/sight/enabled");
+        let ready = sight::missing(c).is_none();
+        self.surface(
+            r(24, 94, 440, 72),
+            12,
+            if ready { SKY } else { PAPER },
+            Some(if ready { SKY } else { LINE }),
+            ready.then_some(Command::ReadText),
+        );
+        let ink = if ready { INK } else { MUTE };
+        self.icon(48, 115, 30, Icon::Sign, ink);
+        self.label(r(94, 98, 358, 64), l.read_now(), 33, true, ink);
         self.button(
-            r(24, 288, 672, 85),
+            r(476, 94, 220, 72),
             PAPER,
             Some(LINE),
-            Command::Open(Screen::Voice { page: 0 }),
+            Command::Sight(Change::Enabled),
         );
-        self.icon(42, 314, 31, Icon::Voice, SKY);
-        self.label(r(85, 296, 540, 68), l.voice_output(), 31, true, TEXT);
-        self.icon(645, 318, 23, Icon::Chevron, MUTE);
+        self.label(
+            r(494, 98, 100, 64),
+            if on {
+                l.t("켬", "On", "オン", "开")
+            } else {
+                l.t("끔", "Off", "オフ", "关")
+            },
+            29,
+            true,
+            if on { SAND } else { MUTE },
+        );
+        self.toggle(621, 116, on, SAND);
+        self.label(r(27, 172, 500, 36), &sight::describe(c, l), 23, false, MUTE);
+        self.button(r(550, 172, 146, 36), INK, Some(LINE), Command::ClearText);
+        self.center(
+            r(556, 172, 134, 36),
+            l.t("번역 지우기", "Clear", "訳を消す", "清除译文"),
+            21,
+            true,
+            TEXT,
+        );
+        let page = sight_languages(v)
+            .iter()
+            .position(|code| *code == c.s("/sight/target_language"))
+            .unwrap_or(0)
+            / 9;
+        self.option(
+            24,
+            217,
+            l.t("번역할 언어", "Translate into", "翻訳先", "目标语言"),
+            lang_name(c.s("/sight/target_language")),
+            Some(Command::Open(Screen::SightLanguages { page })),
+        );
+        self.option(
+            368,
+            217,
+            l.t("읽는 때", "When to read", "読むとき", "读取时机"),
+            if c.s("/sight/mode") == "always" {
+                l.t("계속", "Always", "常に", "持续")
+            } else {
+                l.t("누를 때", "When asked", "押したとき", "按下时")
+            },
+            Some(Command::Sight(Change::Mode)),
+        );
+        self.option(
+            24,
+            301,
+            l.t("표시 방식", "Shown", "表示方法", "显示方式"),
+            if c.s("/sight/placement") == "below" {
+                l.t(
+                    "아래에 붙이기",
+                    "Below the text",
+                    "下に付ける",
+                    "显示在下方",
+                )
+            } else {
+                l.t(
+                    "글자 위에 덮기",
+                    "Over the text",
+                    "文字に重ねる",
+                    "覆盖原文",
+                )
+            },
+            Some(Command::Sight(Change::Placement)),
+        );
+        self.option(
+            368,
+            301,
+            l.t("번역 모델", "Translation model", "翻訳モデル", "翻译模型"),
+            sight::translator_name(c, l),
+            sight::next_translator(c).map(|id| Command::Sight(Change::Translator(id))),
+        );
+    }
+    fn engines(&mut self, v: &View, l: Lang) {
+        for (inbound, name, accent) in [(false, l.out(), SKY), (true, l.incoming(), MINT)] {
+            let x = 24 + i32::from(inbound) * 344;
+            self.fill(r(x + 2, 103, 5, 22), 2, accent);
+            self.label(r(x + 17, 92, 300, 42), name, 27, true, TEXT);
+            for (i, p) in ["local", "soniox", "gemini", "qwen", "openai"]
+                .into_iter()
+                .enumerate()
+            {
+                let y = 137 + i as i32 * 48;
+                let selected = v.cfg.engine(inbound) == p;
+                let ready = v.cfg.engine_ready(p);
+                self.surface(
+                    r(x, y, 328, 43),
+                    10,
+                    if selected { SOFT } else { PAPER },
+                    Some(if selected { accent } else { LINE }),
+                    ready.then_some(Command::Engine(inbound, p)),
+                );
+                self.label(
+                    r(x + 16, y, 150, 43),
+                    engine_label(p, l),
+                    26,
+                    true,
+                    if ready { TEXT } else { MUTE },
+                );
+                if selected {
+                    self.icon(x + 289, y + 10, 22, Icon::Check, accent);
+                } else if !ready {
+                    self.label(
+                        r(x + 170, y, 146, 43),
+                        l.t("PC에서 준비", "Set up on PC", "PC で準備", "在电脑上设置"),
+                        19,
+                        false,
+                        MUTE,
+                    );
+                }
+            }
+        }
     }
     fn voice(&mut self, v: &View, l: Lang, page: usize) {
         if v.cable != crate::setup::Cable::Ready {
@@ -271,7 +428,7 @@ impl Layout {
             return;
         }
         let volume = v.cfg.voice_volume();
-        if v.cfg.b("/outbound/text_only") {
+        if v.cfg.text_only() {
             self.label(r(27, 88, 355, 36), l.voice_volume(), 30, true, TEXT);
             self.label(
                 r(27, 124, 370, 28),
@@ -467,9 +624,15 @@ impl Layout {
             );
         }
     }
-    fn languages(&mut self, v: &View, l: Lang, inbound: bool, page: usize) {
-        let list = available(v, inbound);
-        let current = v.cfg.s(Config::target_path(inbound));
+    fn languages(
+        &mut self,
+        l: Lang,
+        list: &[&str],
+        current: &str,
+        page: usize,
+        open: impl Fn(usize) -> Screen,
+        pick: impl Fn(String) -> Command,
+    ) {
         let last = list.len().saturating_sub(1) / 9;
         let page = page.min(last);
         self.label(
@@ -482,8 +645,7 @@ impl Layout {
         self.icon_button(
             r(469, 93, 59, 49),
             Icon::Back,
-            page.checked_sub(1)
-                .map(|p| Command::Open(Screen::Languages { inbound, page: p })),
+            page.checked_sub(1).map(|p| Command::Open(open(p))),
         );
         self.center(
             r(531, 94, 100, 46),
@@ -495,10 +657,7 @@ impl Layout {
         self.icon_button(
             r(637, 93, 59, 49),
             Icon::Next,
-            (page < last).then_some(Command::Open(Screen::Languages {
-                inbound,
-                page: page + 1,
-            })),
+            (page < last).then(|| Command::Open(open(page + 1))),
         );
         for (i, code) in list.iter().skip(page * 9).take(9).enumerate() {
             let x = 24 + (i % 3) as i32 * 228;
@@ -508,7 +667,7 @@ impl Layout {
                 r(x, y, 216, 65),
                 if sel { SOFT } else { PAPER },
                 Some(if sel { SKY } else { LINE }),
-                Command::Target(inbound, (*code).into()),
+                pick((*code).into()),
             );
             self.center(
                 r(x + 9, y + 2, 198, 61),
@@ -644,7 +803,24 @@ impl Layout {
             Screen::Captions => self.captions(v, l),
             Screen::Microphones => self.microphones(m, v, l),
             Screen::Voice { page } => self.voice(v, l, page),
-            Screen::Languages { inbound, page } => self.languages(v, l, inbound, page),
+            Screen::Languages { inbound, page } => self.languages(
+                l,
+                &available(v, inbound),
+                v.cfg.s(Config::target_path(inbound)),
+                page,
+                |page| Screen::Languages { inbound, page },
+                |code| Command::Target(inbound, code),
+            ),
+            Screen::SightLanguages { page } => self.languages(
+                l,
+                &sight_languages(v),
+                v.cfg.s("/sight/target_language"),
+                page,
+                |page| Screen::SightLanguages { page },
+                |code| Command::Sight(Change::Target(code)),
+            ),
+            Screen::Sight => self.sight(v, l),
+            Screen::Engines => self.engines(v, l),
             Screen::Interface => self.interface(l),
         }
     }
@@ -656,9 +832,31 @@ impl Layout {
         layout
     }
 }
+pub(super) fn sight_languages(view: &View) -> Vec<&str> {
+    let c = &view.cfg;
+    let mut result = Vec::new();
+    for code in [
+        c.s("/sight/target_language"),
+        "ko",
+        "en",
+        "ja",
+        "zh-Hans",
+        "zh-Hant",
+    ]
+    .into_iter()
+    .chain(LANGUAGES.iter().map(|l| l.0))
+    {
+        if !code.is_empty()
+            && !result.contains(&code)
+            && crate::local::supports_target(c.translator(), code)
+        {
+            result.push(code);
+        }
+    }
+    result
+}
 pub(super) fn available(view: &View, inbound: bool) -> Vec<&str> {
     let c = &view.cfg;
-    let engine = c.engine(inbound);
     let favorites = c
         .data
         .pointer(if inbound {
@@ -676,10 +874,7 @@ pub(super) fn available(view: &View, inbound: bool) -> Vec<&str> {
         .chain(["ko", "en", "ja", "zh-Hans", "zh-Hant", current])
         .chain(LANGUAGES.iter().map(|l| l.0))
     {
-        if !code.is_empty()
-            && !result.contains(&code)
-            && crate::provider::supports_target(engine, code)
-        {
+        if !code.is_empty() && !result.contains(&code) && c.supports_target(inbound, code) {
             result.push(code);
         }
     }
@@ -711,6 +906,9 @@ mod tests {
                 Screen::Captions,
                 Screen::Microphones,
                 Screen::Interface,
+                Screen::Sight,
+                Screen::SightLanguages { page: 1 },
+                Screen::Engines,
                 Screen::Voice { page: 0 },
                 Screen::Languages {
                     inbound: true,
@@ -825,6 +1023,16 @@ mod tests {
         assert!(matches!(
             menu.press(Command::Interface("ja"), &v, false),
             Some(Action::Interface("ja"))
+        ));
+        menu.press(Command::Open(Screen::SightLanguages { page: 0 }), &v, false);
+        assert!(matches!(
+            menu.press(Command::Sight(Change::Target("ja".into())), &v, false),
+            Some(Action::Sight(Change::Target(code))) if code == "ja"
+        ));
+        assert_eq!(menu.screen, Screen::Sight);
+        assert!(matches!(
+            menu.press(Command::ReadText, &v, false),
+            Some(Action::ReadText)
         ));
         assert!(matches!(
             menu.press(Command::SpeakerContext, &v, false),

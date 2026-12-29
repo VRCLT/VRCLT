@@ -82,6 +82,34 @@ impl Lang {
             _ => self.t("오디오 장치", "Audio devices", "音声デバイス", "音频设备"),
         }
     }
+    pub fn seen_text(self) -> &'static str {
+        self.t("보이는 글자", "Text in view", "見える文字", "看到的文字")
+    }
+    pub fn read_now(self) -> &'static str {
+        self.t(
+            "지금 화면 읽기",
+            "Read the view",
+            "今の画面を読む",
+            "读取当前画面",
+        )
+    }
+    pub fn own_server(self) -> &'static str {
+        self.t("직접 연결", "Own server", "直接接続", "自定义服务器")
+    }
+    pub fn server_needed(self) -> &'static str {
+        self.t(
+            "직접 연결할 서버의 주소와 모델 이름을 입력해 주세요.",
+            "Enter the address and model name of your server.",
+            "接続するサーバーのアドレスとモデル名を入力してください。",
+            "请填写要连接的服务器地址和模型名称。",
+        )
+    }
+    pub fn download(self) -> &'static str {
+        self.t("내려받기", "Download", "ダウンロード", "下载")
+    }
+    pub fn engines(self) -> &'static str {
+        self.t("엔진", "Engines", "エンジン", "引擎")
+    }
     pub fn speech_filter(self) -> &'static str {
         self.t(
             "배경음 줄이기",
@@ -160,6 +188,16 @@ impl Lang {
             "システム既定",
             "系统默认",
         )
+    }
+}
+/// Names for places where the engine on this PC stands beside the online ones.
+pub fn engine_label(p: &str, l: Lang) -> &'static str {
+    match p {
+        "local" => l.t("내 PC", "This PC", "この PC", "本机"),
+        "gemini" => "Gemini",
+        "qwen" => "Qwen",
+        "openai" => "GPT",
+        _ => "Soniox",
     }
 }
 pub fn engine_name(p: &str) -> &'static str {

@@ -213,6 +213,28 @@ impl Config {
     pub fn is_local(&self, inbound: bool) -> bool {
         self.engine(inbound) == "local"
     }
+    /// Whether an engine can start: its key is entered, or its models are here.
+    pub fn engine_ready(&self, p: &str) -> bool {
+        if p == "local" {
+            crate::local::missing(self, true).is_none()
+        } else {
+            !self.key(p).is_empty()
+        }
+    }
+    pub fn supports_target(&self, inbound: bool, code: &str) -> bool {
+        match self.engine(inbound) {
+            "local" => crate::local::supports_target(self.translator(), code),
+            p => crate::provider::supports_target(p, code),
+        }
+    }
+    /// Gives one direction another engine; the other direction keeps the one it has.
+    pub fn set_engine(&mut self, inbound: bool, p: &str) {
+        let incoming = if inbound { p } else { self.engine(true) }.to_owned();
+        if !inbound {
+            self.data["provider"] = p.into();
+        }
+        self.data["inbound"]["provider"] = incoming.into();
+    }
     /// My words go out as text only: chosen, or because the local engine has no voice.
     pub fn text_only(&self) -> bool {
         self.b("/outbound/text_only") || self.is_local(false)
@@ -298,6 +320,16 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn each_direction_changes_engines_alone() {
+        let mut cfg = Config::default();
+        assert_eq!((cfg.engine(false), cfg.engine(true)), ("gemini", "gemini"));
+        cfg.set_engine(false, "local");
+        assert_eq!((cfg.engine(false), cfg.engine(true)), ("local", "gemini"));
+        assert!(cfg.text_only() && !cfg.b("/outbound/text_only"));
+        cfg.set_engine(true, "soniox");
+        assert_eq!((cfg.engine(false), cfg.engine(true)), ("local", "soniox"));
+    }
     #[test]
     fn migrates_and_preserves_extensions() {
         let dir = tempfile::tempdir().unwrap();

@@ -80,7 +80,20 @@ pub struct Vr {
 // The renderer owns the menu, placement, gaze fade and SteamVR handles.
 // Only changes to settings consumed when creating those resources require a rebuild.
 pub fn creation_settings_changed(old: &Config, new: &Config) -> bool {
-    (old.s("/ui/mode") == "desktop") != (new.s("/ui/mode") == "desktop")
+    // Reading can be all there is to show in the headset. Otherwise it is switched
+    // on and off without taking the other panels down.
+    let only_reading = |c: &Config| {
+        c.b("/sight/enabled")
+            && ![
+                "/wrist_ui/enabled",
+                "/steamvr/dashboard_panel",
+                "/overlay/enabled",
+            ]
+            .iter()
+            .any(|k| c.b(k))
+    };
+    only_reading(old) != only_reading(new)
+        || (old.s("/ui/mode") == "desktop") != (new.s("/ui/mode") == "desktop")
         || [
             "/steamvr/register",
             "/steamvr/dashboard_panel",
@@ -351,6 +364,14 @@ fn render(
             compositor: table(&session, vr::IVRCompositor_Version).ok(),
         };
         let mut seen = sight::Sight::new();
+        struct Reading;
+        impl Drop for Reading {
+            fn drop(&mut self) {
+                crate::sight::set_headset(false);
+            }
+        }
+        let _reading = Reading;
+        crate::sight::set_headset(true);
         let mut hidden = false;
         let mut wrist = 0;
         let mut sub = 0;

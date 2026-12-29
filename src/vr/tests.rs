@@ -523,6 +523,12 @@ fn export_headset_previews() -> Result<()> {
         let mut cfg = Config::default();
         cfg.data["provider"] = "soniox".into();
         cfg.data["inbound"]["target_language"] = locale.into();
+        if let Ok(folder) = std::env::var("VRCLT_MODELS") {
+            cfg.data["local"]["folder"] = folder.into();
+            cfg.data["sight"]["enabled"] = true.into();
+            crate::sight::set_headset(true);
+            crate::sight::set_status(crate::sight::Status::Shown(4));
+        }
         // Each language is drawn the way its own settings would draw it.
         let scripts = crate::theme::Scripts::of(&cfg, lang);
         let renderer = panel_ui::Renderer::pinned(scripts);
@@ -536,7 +542,46 @@ fn export_headset_previews() -> Result<()> {
         };
         let watch = wrist::Layout::build(&menu, &view, lang);
         let dash = dashboard::layout(&menu, &view, lang);
+        let open = |screen| {
+            let mut menu = Menu::default();
+            for dashboard in [false, true] {
+                menu.press(menu::Command::Open(screen), &view, dashboard);
+            }
+            menu
+        };
+        let sight = open(wrist::Screen::Sight);
+        let engines = open(wrist::Screen::Engines);
         for (panel, layout, width, height) in [
+            (
+                "wrist-sight",
+                &wrist::Layout::build(&sight, &view, lang),
+                wrist::WIDTH,
+                wrist::HEIGHT,
+            ),
+            (
+                "wrist-engines",
+                &wrist::Layout::build(&engines, &view, lang),
+                wrist::WIDTH,
+                wrist::HEIGHT,
+            ),
+            (
+                "wrist-settings",
+                &wrist::Layout::build(&open(wrist::Screen::Settings), &view, lang),
+                wrist::WIDTH,
+                wrist::HEIGHT,
+            ),
+            (
+                "dashboard-sight",
+                &dashboard::layout(&sight, &view, lang),
+                dashboard::WIDTH,
+                dashboard::HEIGHT,
+            ),
+            (
+                "dashboard-engines",
+                &dashboard::layout(&engines, &view, lang),
+                dashboard::WIDTH,
+                dashboard::HEIGHT,
+            ),
             ("wrist", &watch, wrist::WIDTH, wrist::HEIGHT),
             (
                 "steamvr-dashboard",

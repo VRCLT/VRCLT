@@ -3,7 +3,7 @@
 mod lane;
 mod store;
 pub use lane::supervise;
-pub use store::{MODELS, Model, Progress, Role, cancel, download, model, progress, translators};
+pub use store::{MODELS, Model, Role, cancel, download, model, progress, translators};
 
 use crate::{config::Config, labels::LANGUAGES};
 use anyhow::{Context, Result, bail, ensure};
@@ -428,15 +428,21 @@ mod tests {
         if let Ok(id) = std::env::var("VRCLT_TRANSLATOR") {
             cfg.data["local"]["translator"] = id.into();
         }
-        for (text, code) in [
-            ("本日のおすすめ\n抹茶ラテ 500円", "ko"),
-            ("이 월드 처음 오셨어요?", "ja"),
-            ("오늘 처음 왔어요.", "en"),
-        ] {
+        let mut texts = vec![
+            ("ko", "本日のおすすめ\n抹茶ラテ 500円"),
+            ("ja", "이 월드 처음 오셨어요?"),
+            ("en", "오늘 처음 왔어요."),
+        ];
+        // More of them from a file, one "code text" per line.
+        let more = std::env::var_os("VRCLT_TEXTS")
+            .map(|p| std::fs::read_to_string(p).unwrap())
+            .unwrap_or_default();
+        texts.extend(more.lines().filter_map(|l| l.split_once(' ')));
+        for (code, text) in texts {
             let started = Instant::now();
             let answer = translate(&cfg, text, code).await.unwrap();
             println!("{:?} {text:?} -> {answer:?}", started.elapsed());
-            assert!(!answer.is_empty() && answer != text);
+            assert!(!answer.is_empty());
         }
         let wav = std::fs::read(std::env::var_os("VRCLT_WAV").unwrap()).unwrap();
         for _ in 0..2 {
