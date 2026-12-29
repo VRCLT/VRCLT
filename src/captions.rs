@@ -226,17 +226,26 @@ impl TextRenderer {
         let (scripts, fonts) = self.fonts();
         fonts.begin_pass(1., 2048);
         let lines = text.lines().count().max(1);
-        // A line broken for its last letter looks worse than somewhat smaller letters,
-        // so breaking lines only comes after that has been tried.
-        for (breaks, end) in [(false, largest * 0.62), (true, least)] {
+        let search = |breaks: bool, end: f32| {
             let mut size = largest;
             while size >= end {
                 let galley = self.sign(&fonts, scripts, text, size, width, Color32::WHITE);
                 if galley.size().y <= height && (breaks || galley.rows.len() <= lines) {
-                    return (size, galley.size().y);
+                    return Some((size, galley.size().y));
                 }
                 size *= 0.92;
             }
+            None
+        };
+        // A line broken for its last letter looks worse than somewhat smaller letters,
+        // but a sign with room for two lines should not end up with tiny ones.
+        let whole = search(false, largest * 0.62);
+        let broken = search(true, least);
+        match (whole, broken) {
+            (Some(a), Some(b)) if b.0 > a.0 * 1.2 => return b,
+            (Some(a), _) => return a,
+            (None, Some(b)) => return b,
+            (None, None) => {}
         }
         let galley = self.sign(&fonts, scripts, text, least, width, Color32::WHITE);
         (least, galley.size().y)

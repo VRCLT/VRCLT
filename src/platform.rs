@@ -35,7 +35,7 @@ pub fn wake_console(ctx: &Context) {
 pub fn console_size() -> [f32; 2] {
     let area = primary_work_area();
     [
-        (area.width() - 20.).clamp(780., 980.),
+        (area.width() - 20.).clamp(900., 980.),
         (area.height() - 24.).clamp(540., 828.),
     ]
 }

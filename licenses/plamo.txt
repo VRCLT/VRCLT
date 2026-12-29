@@ -1,0 +1,9 @@
+Built with PLaMo
+
+PLaMo 3 Translate is a model by Preferred Networks, Inc. VRCLT does not include it:
+the model is downloaded from the maker's page on Hugging Face after you accept its terms.
+
+It is licensed under the PLaMo Community License. Personal and non-commercial use is
+free. Commercial use needs a registration with Preferred Networks.
+
+https://plamo.preferredai.jp/info/plamo-community-license-en

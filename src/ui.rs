@@ -1547,7 +1547,8 @@ impl Studio {
             let (r, _) = ui.allocate_exact_size(vec2(3., 21.), Sense::hover());
             ui.painter()
                 .rect_filled(r, 2, if inbound { MINT } else { SKY });
-            ui.label(bold(name, 22.));
+            let narrow = ui.available_width() < 330.;
+            ui.label(bold(name, if narrow { 18. } else { 22. }));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let tint = if inbound { MINT } else { SKY };
                 if sight::switch(ui, on, tint, name) {
@@ -1939,6 +1940,8 @@ fn filter_model_choice(
     let previous = *gpu;
     ui.add_enabled_ui(enabled, |ui| {
         ComboBox::from_id_salt(id)
+            .width((ui.available_width() - 4.).clamp(88., 210.))
+            .truncate()
             .selected_text(if !enabled {
                 l.original_audio()
             } else if *gpu {
@@ -2261,6 +2264,9 @@ impl eframe::App for Studio {
                                 "Nemotron RE-USE",
                                 include_str!("../licenses/nemotron-reuse.txt"),
                             ),
+                            ("llama.cpp", include_str!("../licenses/llamacpp.txt")),
+                            ("PP-OCR", include_str!("../licenses/paddleocr.txt")),
+                            ("PLaMo", include_str!("../licenses/plamo.txt")),
                             ("audio.cpp", include_str!("../licenses/audiocpp.txt")),
                             ("Silero VAD", include_str!("../licenses/silero-vad.txt")),
                             ("ONNX Runtime", include_str!("../licenses/onnxruntime.txt")),

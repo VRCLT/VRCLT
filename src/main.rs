@@ -73,7 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         viewport: ViewportBuilder::default()
             .with_title("VRCLT")
             .with_decorations(false)
-            .with_min_inner_size([780., 540.])
+            .with_min_inner_size([900., 540.])
             .with_icon(icon.clone()),
         window_builder: Some(Box::new(|builder| {
             builder.with_inner_size(platform::console_size())

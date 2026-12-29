@@ -33,13 +33,16 @@ Live translation for VRChat and Discord on Windows. Speak into your microphone, 
 - **Your voice in their language.** Speak into the microphone and the translation goes out as a voice through VB-CABLE and as text in the VRChat chatbox.
 - **Their words as captions.** What other people say appears as translated captions in the console, in a click-through desktop window and inside SteamVR.
 - **Controls inside the headset.** A wrist menu and a SteamVR dashboard change languages and settings without taking the headset off.
-- **Four engines, your own key.** Soniox, Gemini 4 Live Translate, Qwen LiveTranslate or GPT (OpenAI Realtime). The app is free; the provider you choose bills the translation.
+- **Signs and menus in the headset.** VRCLT finds text in the SteamVR view, translates it and hangs the translation in the same place. It runs on this PC.
+- **Free models on this PC.** Speech recognition and translation can run locally without a key, or through your own Ollama or LM Studio server.
+- **Four online engines, your own key.** Soniox, Gemini 4 Live Translate, Qwen LiveTranslate or GPT (OpenAI Realtime). The app is free; the provider you choose bills the translation.
 - **Updates itself.** New stable releases are installed when you quit.
 
 ## Translation engines
 
 | Engine | Good for | API key |
 | --- | --- | --- |
+| This PC | Free text translation and captions, nothing sent out | Not needed |
 | Soniox | Speaker-labeled captions and a voice cloned from your own | [console.soniox.com](https://console.soniox.com/) |
 | Gemini 4 Live Translate | Starting within the free tier | [aistudio.google.com](https://aistudio.google.com/apikey) |
 | Qwen LiveTranslate | Alibaba Cloud Model Studio accounts | [alibabacloud.com](https://www.alibabacloud.com/product/modelstudio) |
@@ -48,7 +51,7 @@ Live translation for VRChat and Discord on Windows. Speak into your microphone, 
 ## Quick start
 
 1. Close the previous version and run the Windows x64 EXE. The ZIP contains the same executable at `vrclt/vrclt.exe`. Both read your existing settings and keys from `%LOCALAPPDATA%\vrclt\config.yaml`.
-2. Open **Connections**, choose a translation engine and enter your provider API key. We recommend **Soniox** for speaker-labeled conversations and **Gemini 4 Live Translate** for its free tier. **Qwen** and **GPT (OpenAI Realtime)** are also available. Each provider sets its rates and limits.
+2. Open **Engines**, choose who translates each direction, and enter your provider API key or download the models for **This PC**. We recommend **Soniox** for speaker-labeled conversations and **Gemini 4 Live Translate** for its free tier. **Qwen** and **GPT (OpenAI Realtime)** are also available. Each provider sets its rates and limits.
 3. Select your microphone, the app to caption and the target languages. The **Setup checklist** shows the detected devices and opens **Auto setup**. Select **Start** to translate.
 
 From 2.1, VRCLT downloads stable updates and installs them when you quit. Open **Updates** at the bottom of the console to check manually, restart immediately or turn automatic updates off.
@@ -64,6 +67,14 @@ Text mode sends microphone translations to the VRChat chatbox through OSC. With 
 Show the original above a translation, change the font size or clear the conversation. The desktop caption window supports click-through. In SteamVR, look at your wrist to open the controls, grab a panel to move it, or drag a lower corner of the caption panel to resize it. Manage automatic startup under **SteamVR Settings → Startup / Shutdown → Choose Startup Overlay Apps**.
 
 ![SteamVR](docs/images/native-steamvr-dashboard-en.png)
+
+## Text in view
+
+Turn on **Text in view** in the console, on the wrist menu or on the SteamVR dashboard, then choose **Read the view** or press `Ctrl+Alt+R`. Translations cover the original or sit below it, and go away after a while or when you move with the stick. **Always** keeps reading what comes into view. The first use downloads the text recognition and translation models.
+
+## Models on this PC
+
+**Engines** lists the models with their sizes. Hy-MT3 and PLaMo 3 Translate translate, Qwen3-ASR recognizes speech, and llama.cpp runs them on the CPU unless you choose the graphics card. The engine on this PC sends your words as text only. PLaMo is free for personal and non-commercial use and asks you to accept its terms first. **Own server** takes any OpenAI-compatible address.
 
 ## Audio options
 
