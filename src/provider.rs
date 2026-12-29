@@ -108,7 +108,7 @@ fn endpoint(c: &Config, p: &str) -> Result<String> {
         _ => Ok(GEMINI.into()),
     }
 }
-fn gloss(terms: &str) -> impl Iterator<Item = (&str, &str)> {
+pub fn gloss(terms: &str) -> impl Iterator<Item = (&str, &str)> {
     terms
         .lines()
         .filter_map(|s| s.split_once('='))
@@ -309,6 +309,9 @@ pub fn key_rejected(detail: &str) -> bool {
     .any(|s| lower.contains(s))
 }
 pub async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
+    if cfg.is_local(lane.inbound) {
+        return crate::local::supervise(cfg, lane).await;
+    }
     let p = cfg.engine(lane.inbound);
     let key = cfg.key(p);
     let mut backoff = 1;

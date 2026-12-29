@@ -167,7 +167,7 @@ pub enum Cable {
 }
 impl Cable {
     pub fn text_only(self, cfg: &crate::config::Config) -> bool {
-        self != Self::Ready || cfg.b("/outbound/text_only")
+        self != Self::Ready || cfg.text_only()
     }
     pub fn voice_label(self, l: crate::labels::Lang) -> &'static str {
         if self == Self::Ready {
@@ -420,7 +420,7 @@ impl Environment {
             }
             if self.cable() == Cable::Ready
                 && c.translation_active(false)
-                && !c.b("/outbound/text_only")
+                && !c.text_only()
                 && !self.cable_output_selected(self.current(false, c.s("/outbound/tts_device")))
             {
                 plan.out = self.cable_in().map(String::from);

@@ -61,7 +61,7 @@ impl Chatbox {
                     l.t("번역 ON", "Translation ON", "翻訳 ON", "翻译 开")
                 } else if c.b("/outbound/voice_output")
                     || c.b("/outbound/passthrough_while_translating")
-                    || c.b("/outbound/text_only")
+                    || c.text_only()
                 {
                     l.t(
                         "번역 OFF (원음 송출)",

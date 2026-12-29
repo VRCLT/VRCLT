@@ -2,7 +2,7 @@
 # Developer reference config. The standalone exe stores user settings in AppData.
 # Set VRCLT_CONFIG to an alternate YAML path to use a separate configuration.
 # Leave api_key empty to use the GEMINI_API_KEY environment variable instead.
-provider: gemini             # gemini | qwen | openai | soniox (BOTH pipelines)
+provider: gemini             # gemini | qwen | openai | soniox | local (BOTH pipelines)
 api_key: ""                  # Gemini API key (Google AI Studio)
 model: gemini-4-live-translate   # or gemini-3.5-live-translate-preview (previous model)
 config_version: 1            # written by the app; marks which upgrades already ran
@@ -49,6 +49,24 @@ soniox:                      # Soniox streaming speech recognition + translation
   speaker_context_idle_sec: 60.0 # disconnect after this much silence even in keep mode;
                                 # connected silence is billed; reconnect resets IDs
 
+local:                       # models that run on this PC: free, no key, nothing is sent out
+  folder: ""                 # where they are kept; "" = %LOCALAPPDATA%\vrclt\models
+  translator: hy-mt3-1.8b    # hy-mt3-1.8b | hy-mt3-7b | plamo-3-2b | custom
+  speech: qwen3-asr-0.6b     # qwen3-asr-0.6b | qwen3-asr-1.7b
+  gpu: false                 # false = processor only, which keeps the graphics card for the
+                             # game and is faster while a game uses it
+  custom_url: http://127.0.0.1:11434/v1   # translator: custom - any OpenAI-compatible server,
+                             # such as Ollama or LM Studio
+  custom_model: ""           # its model name
+  custom_key: ""             # only if the server asks for one
+
+sight:                       # translate text seen in the headset, in place
+  enabled: false
+  mode: press                # press = when asked | always = keep reading
+  placement: cover           # cover = over the text | below = under it
+  target_language: ko
+  show_sec: 20.0             # how long a translation stays when read by pressing
+
 app:
   mode: vrchat                 # vrchat | discord | custom; override with: VRCLT.exe run --app vrchat
   profiles:
@@ -94,6 +112,7 @@ hotkeys:                       # Windows global hotkeys for PC/desktop controls
   enabled_in_vr: true          # keep hotkeys active while SteamVR runs
   translation_toggle: Ctrl+Alt+T
   subtitles_toggle: Ctrl+Alt+S
+  read_text: Ctrl+Alt+R        # translate the text in view
   translation_hold: ""         # hold to pause translation (passthrough); e.g. Ctrl+Alt+H
 
 outbound:                 # my voice -> others (VRChat hears the translation)
@@ -116,7 +135,7 @@ outbound:                 # my voice -> others (VRChat hears the translation)
 
 inbound:                  # others' voices -> me (subtitles)
   enabled: true
-  provider: ""            # subtitle engine: "" = same as provider | gemini | qwen | openai | soniox
+  provider: ""            # subtitle engine: "" = same as provider | gemini | qwen | openai | soniox | local
   target_language: ko
   source_language: ""     # Qwen 3.5 source language; Soniox identifies speech automatically
   languages: [ko, en, ja] # wrist menu cycles subtitle language through these

@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const ENGINES: [&str; 4] = ["gemini", "qwen", "openai", "soniox"];
+pub const ENGINES: [&str; 5] = ["gemini", "qwen", "openai", "soniox", "local"];
 /// Selectable Gemini translation models, newest (the default) first.
 pub const GEMINI_MODELS: [(&str, &str); 2] = [
     ("gemini-4-live-translate", "4 Live Translate"),
@@ -209,6 +209,37 @@ impl Config {
         let p = self.s("/provider");
         if ENGINES.contains(&p) { p } else { "gemini" }
     }
+    /// Whether a direction runs on this PC, without an API key.
+    pub fn is_local(&self, inbound: bool) -> bool {
+        self.engine(inbound) == "local"
+    }
+    /// My words go out as text only: chosen, or because the local engine has no voice.
+    pub fn text_only(&self) -> bool {
+        self.b("/outbound/text_only") || self.is_local(false)
+    }
+    /// Where the local models are kept.
+    pub fn models_dir(&self) -> PathBuf {
+        match self.s("/local/folder") {
+            "" => PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_else(|| ".".into()))
+                .join("vrclt/models"),
+            folder => folder.into(),
+        }
+    }
+    /// The model that translates text on this PC, or `custom` for the user's own server.
+    pub fn translator(&self) -> &str {
+        let id = self.s("/local/translator");
+        if id == crate::local::CUSTOM || crate::local::translators().any(|m| m.id == id) {
+            id
+        } else {
+            "hy-mt3-1.8b"
+        }
+    }
+    pub fn recognizer(&self) -> &str {
+        match self.s("/local/speech") {
+            id @ "qwen3-asr-1.7b" => id,
+            _ => "qwen3-asr-0.6b",
+        }
+    }
     /// A Soniox host such as `stt-rt` in the region the key belongs to.
     pub fn soniox_host(&self, service: &str) -> String {
         match self.s("/soniox/region") {
@@ -246,6 +277,9 @@ impl Config {
         }
     }
     pub fn key(&self, p: &str) -> String {
+        if p == "local" {
+            return String::new();
+        }
         let saved = self.s(&Self::key_path(p));
         if !saved.is_empty() {
             return saved.into();

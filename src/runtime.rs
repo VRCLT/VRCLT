@@ -579,7 +579,7 @@ impl<'a> AudioRoute<'a> {
                 passthrough: None,
             });
         }
-        let text = cfg.b("/outbound/text_only");
+        let text = cfg.text_only();
         let cable = devices.passthrough_output(cfg.s("/outbound/tts_device"));
         let passthrough = cable
             .filter(|_| text || !translating || cfg.b("/outbound/passthrough_while_translating"));
@@ -687,7 +687,7 @@ impl Route {
         let name = cfg.s("/outbound/monitor_device");
         let enabled = self.lane.translating
             && !self.lane.inbound
-            && !cfg.b("/outbound/text_only")
+            && !cfg.text_only()
             && cfg.b("/outbound/voice_output")
             && !name.is_empty();
         let queue = enabled.then(|| Arc::new(AudioQueue::new(24000 * 2 * 8)));
