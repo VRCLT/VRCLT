@@ -36,6 +36,24 @@ fn lang<'a>(p: &str, code: &'a str) -> &'a str {
         _ => code.split('-').next().unwrap_or(code),
     }
 }
+/// The languages Soniox recognises. It refuses a session that hints at any other.
+const SONIOX_HEARS: &str = "af sq ar az eu be bn bs bg ca zh hr cs da nl en et fi fr gl de el gu he hi hu id it ja kn kk ko lv lt mk ms ml mr no fa pl pt pa ro ru sr sk sl es sw sv tl ta te th tr uk ur vi cy";
+/// Languages the people in the room probably speak: the one I am translated into for
+/// them, mine, and the usual ones around VRChat. Without any, unclear Japanese is
+/// easily taken for Hindi or Greek. Others are still recognised.
+fn likely_languages(c: &Config) -> Vec<&str> {
+    let mut hints = Vec::new();
+    for code in [target(c, "soniox", false), target(c, "soniox", true)]
+        .into_iter()
+        .chain(["ja", "ko", "en", "zh"])
+    {
+        let code = if code == "yue" { "zh" } else { code };
+        if !hints.contains(&code) && SONIOX_HEARS.split(' ').any(|known| known == code) {
+            hints.push(code);
+        }
+    }
+    hints
+}
 fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or("")
 }
@@ -179,6 +197,9 @@ fn setup(c: &Config, p: &str, inbound: bool, speak: bool) -> Result<Value> {
         "soniox" => {
             let model = c.s("/soniox/model");
             let mut s = json!({"model":model,"audio_format":"pcm_s16le","sample_rate":16000,"num_channels":1,"enable_language_identification":true,"enable_speaker_diarization":true,"enable_endpoint_detection":true,"max_endpoint_delay_ms":3000,"translation":{"type":"one_way","target_language":dst}});
+            if inbound {
+                s["language_hints"] = likely_languages(c).into();
+            }
             if model == "stt-rt-v6" {
                 s["endpoint_sensitivity"] = json!(-0.3);
             }
@@ -443,8 +464,41 @@ impl SentAudio {
             .any(|&(a, b)| a <= end.saturating_add(80) && start <= b.saturating_add(80))
     }
 }
+/// Notices a recogniser that writes one word over and over ("うん。うん。うん。") whatever
+/// is being said. It stays like that until its session ends.
+#[derive(Default)]
+struct Loop {
+    word: String,
+    words: VecDeque<String>,
+}
+impl Loop {
+    const SEEN: usize = 14;
+    const SAME: usize = 12;
+    fn hear(&mut self, text: &str) {
+        for c in text.chars() {
+            if !crate::captions::ends_word(c) {
+                self.word.push(c);
+                continue;
+            }
+            let word = std::mem::take(&mut self.word);
+            let word = word.trim();
+            if !word.is_empty() {
+                self.words.push_back(word.to_lowercase());
+                if self.words.len() > Self::SEEN {
+                    self.words.pop_front();
+                }
+            }
+        }
+    }
+    fn stuck(&self) -> bool {
+        self.words.back().is_some_and(|last| {
+            self.words.iter().filter(|word| *word == last).count() >= Self::SAME
+        })
+    }
+}
 #[derive(Default)]
 struct Turn {
+    heard: Loop,
     // Qwen interleaves source and translated items. Retain bounded per-item state.
     items: VecDeque<(String, String)>,
     speakers: VecDeque<(String, String)>,
@@ -609,6 +663,9 @@ impl Turn {
                     if !sources.contains(&pair) && sources.len() < 64 {
                         sources.push(pair);
                     }
+                    if stable {
+                        self.heard.hear(s);
+                    }
                 } else if !self
                     .pending
                     .iter()
@@ -655,7 +712,8 @@ impl Turn {
             if v["tokens"].is_array() || v["finished"] == true {
                 l.soniox_response(confirmed, drafts);
             }
-            return Ok(v["finished"] == true);
+            // A new session listens afresh. What is said meanwhile waits in the queue.
+            return Ok(v["finished"] == true || self.heard.stuck());
         }
         let kind = text(v, "type");
         let id = text(v, "item_id");
@@ -1525,13 +1583,77 @@ mod tests {
         .unwrap();
     }
     #[test]
+    fn listening_expects_the_languages_around_me() {
+        let mut c = Config::default();
+        c.data["inbound"]["source_language"] = "en".into();
+        let mut hints = |mine: &str, theirs: &str| {
+            c.data["inbound"]["target_language"] = mine.into();
+            c.data["outbound"]["target_language"] = theirs.into();
+            setup(&c, "soniox", true, false).unwrap()["language_hints"].clone()
+        };
+        assert_eq!(hints("ko", "ja"), json!(["ja", "ko", "en", "zh"]));
+        assert_eq!(hints("ko", "zh-Hant"), json!(["zh", "ko", "ja", "en"]));
+        assert_eq!(
+            hints("fr", "fil"),
+            json!(["tl", "fr", "ja", "ko", "en", "zh"])
+        );
+        // Soniox refuses the whole session over a language it does not know.
+        assert_eq!(hints("ko", "yue"), json!(["zh", "ko", "ja", "en"]));
+        assert_eq!(hints("ko", "zu"), json!(["ko", "ja", "en", "zh"]));
+    }
+    #[test]
+    fn a_recogniser_stuck_on_one_word_is_started_again() {
+        // Feeds each word as its own final tokens, the way Soniox sends them, and
+        // returns after how many of them the session was given up.
+        let given_up = |words: &[&str]| {
+            let lane = Lane::new(true, 16000, true, Default::default(), None);
+            let (tx, _rx) = mpsc::channel(4);
+            let mut turn = Turn::default();
+            words.iter().position(|word| {
+                let tokens: Vec<_> = word
+                    .chars()
+                    .map(|c| json!({"text":c.to_string(),"speaker":"1","language":"ja","translation_status":"original","is_final":true}))
+                    .collect();
+                turn.update("soniox", &json!({"tokens":tokens}), &lane, false, &tx)
+                    .unwrap()
+            })
+        };
+        let after =
+            |start: &[&'static str], word: &'static str| given_up(&[start, &[word; 30]].concat());
+        assert_eq!(after(&[], "うん。"), Some(11));
+        assert_eq!(after(&["僕好きかも。", "甘い。"], "うん。"), Some(13));
+        assert_eq!(after(&[], "हाँ।"), Some(11));
+        // The slips between the repeats, as on the reported screenshot.
+        let slips = [
+            "うん。",
+            "うん。",
+            "うん。",
+            "うん。",
+            "うん。",
+            "うん。",
+            "ん。",
+            "。",
+        ];
+        assert!(given_up(&slips.repeat(4)).is_some());
+        // Eager agreement and laughter are not a fault.
+        assert_eq!(given_up(&["はい。"; 9]), None);
+        assert_eq!(
+            given_up(&["はははははははははははははははは。", "うん。"]),
+            None
+        );
+        assert_eq!(
+            given_up(&["うん。", "そう。", "うん。", "甘い。"].repeat(10)),
+            None
+        );
+    }
+    #[test]
     fn engine_protocols() {
         let mut c = Config::default();
         c.data["inbound"]["source_language"] = "en".into();
         c.data["outbound"]["source_language"] = "ko".into();
         for inbound in [false, true] {
             let opts = setup(&c, "soniox", inbound, false).unwrap();
-            assert!(opts.get("language_hints").is_none());
+            assert_eq!(opts.get("language_hints").is_some(), inbound);
             assert_eq!(opts["enable_language_identification"], true);
             assert_eq!(opts["endpoint_sensitivity"], -0.3);
             assert!(opts.get("endpoint_latency_adjustment_level").is_none());
@@ -1602,11 +1724,6 @@ mod tests {
         ensure!(
             cfg.engine(true) == "soniox" && target(&cfg, "soniox", true) == "ko",
             "Test expects Soniox Korean captions"
-        );
-        ensure!(
-            setup(&cfg, "soniox", true, false)?
-                .get("language_hints")
-                .is_none()
         );
         let bytes = std::fs::read(
             std::env::var_os("VRCLT_MIXED_PCM").context("Missing synthetic fixture")?,
@@ -1809,6 +1926,45 @@ mod tests {
         ensure!(
             !lane.captions.lock().history.is_empty(),
             "No finished caption"
+        );
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "Uses a paid Soniox session: one word 20 times, then speech (VRCLT_LIVE_PCM, 16 kHz mono)"]
+    async fn live_listening_goes_on_after_a_repeated_word() -> Result<()> {
+        let pcm = std::fs::read(std::env::var_os("VRCLT_LIVE_PCM").context("Missing speech")?)?;
+        let cfg = Config::load(&Config::path())?;
+        ensure!(cfg.engine(true) == "soniox", "Test expects Soniox captions");
+        let lane = Arc::new(Lane::new(true, 16000, true, Default::default(), None));
+        let session = tokio::spawn(supervise(cfg, lane.clone(), false));
+        let start = Instant::now();
+        let (mut sessions, mut live) = (0, false);
+        for (i, frame) in pcm.chunks(512).enumerate() {
+            *lane.last_voice.lock() = Some(Instant::now());
+            lane.input.push(frame);
+            lane.wake.notify_one();
+            tokio::time::sleep_until((start + Duration::from_millis(16) * (i as u32 + 1)).into())
+                .await;
+            let now = *lane.phase.lock() == Phase::Live;
+            if now && !live {
+                sessions += 1;
+                println!("{:.1}s: session {sessions}", start.elapsed().as_secs_f64());
+            }
+            live = now;
+        }
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        session.abort();
+        for row in crate::captions::recent(&lane, crate::labels::Lang::Ko, 9, 60., true) {
+            println!("shown: {row:?}");
+        }
+        for row in &lane.captions.lock().history {
+            println!("{} -> {}", row.caption.source, row.caption.text);
+        }
+        ensure!(lane.issue.lock().is_empty(), "Session failed");
+        ensure!(
+            sessions > 1,
+            "The repeated word did not start a new session"
         );
         Ok(())
     }

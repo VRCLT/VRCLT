@@ -38,6 +38,35 @@ fn speaker_color(id: &str) -> Color32 {
     let [r, g, b] = palette[index % palette.len()];
     Color32::from_rgb(r, g, b)
 }
+/// Whether a character ends a word or a sentence in the languages people speak here.
+pub fn ends_word(c: char) -> bool {
+    ".,!?~…。、！？〜，．।॥؟،".contains(c)
+}
+/// Shortens the same words repeated many times inside one caption ("응. 응. 응. 응.")
+/// so that they do not push out what else was said.
+fn shorten(text: &str) -> String {
+    let mut parts = Vec::new();
+    let mut rest = text.trim();
+    while !rest.is_empty() {
+        let word = rest.find(ends_word).unwrap_or(rest.len());
+        let end = rest[word..]
+            .find(|c: char| !ends_word(c) && !c.is_whitespace())
+            .map_or(rest.len(), |n| word + n);
+        parts.push((rest[..word].trim(), &rest[..end]));
+        rest = &rest[end..];
+    }
+    let mut short = String::with_capacity(text.len());
+    for run in parts.chunk_by(|a, b| a.0 == b.0) {
+        let kept = if run.len() > 3 { 2 } else { run.len() };
+        short.extend(run[..kept].iter().map(|part| part.1));
+        if kept < run.len() {
+            short.truncate(short.trim_end().len());
+            short.push_str(" … ");
+        }
+    }
+    short.truncate(short.trim_end().len());
+    short
+}
 impl Row {
     pub fn new(c: &Caption, lang: Lang, source: bool, partial: bool, outbound: bool) -> Self {
         let me = lang.t("나", "Me", "自分", "我");
@@ -56,14 +85,14 @@ impl Row {
             }
         };
         let body = if c.text.trim().is_empty() {
-            c.source.trim().into()
+            shorten(&c.source)
         } else {
-            c.text.trim().into()
+            shorten(&c.text)
         };
         Self {
             label,
             original: if source && !c.text.trim().is_empty() {
-                c.source.trim().into()
+                shorten(&c.source)
             } else {
                 String::new()
             },
@@ -491,6 +520,24 @@ mod tests {
             Row::new(&c, Lang::Ko, true, false, false).inline(24.).text,
             "hello"
         );
+    }
+    #[test]
+    fn a_word_repeated_inside_one_caption_leaves_room_for_the_rest() {
+        assert_eq!(shorten(&"응. ".repeat(40)), "응. 응. …");
+        assert_eq!(
+            shorten("甘いの。うん。うん。うん。うん。うん。僕好きかも。"),
+            "甘いの。うん。うん。 … 僕好きかも。"
+        );
+        assert_eq!(shorten(&"हाँ। ".repeat(20)), "हाँ। हाँ। …");
+        for untouched in [
+            "응. 응. 응.",
+            " 3.5점, 진짜? 와!! ",
+            "ははははははは",
+            "...",
+            "",
+        ] {
+            assert_eq!(shorten(untouched), untouched.trim());
+        }
     }
     #[test]
     fn the_same_short_reply_again_and_again_is_one_line() {
