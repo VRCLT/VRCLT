@@ -220,6 +220,14 @@ impl TextRenderer {
         job.wrap.max_width = width;
         fonts.layout_job(job)
     }
+    /// The space `text` takes, at most `width` wide unless a word is wider.
+    pub fn measure(&self, text: &str, size: f32, width: f32) -> [f32; 2] {
+        let (scripts, fonts) = self.fonts();
+        fonts.begin_pass(1., 2048);
+        self.sign(&fonts, scripts, text, size, width, Color32::WHITE)
+            .size()
+            .into()
+    }
     /// The largest letters, between two sizes, with which `text` fits a space, and the
     /// height it then takes. The smallest letters may need more than there is.
     pub fn fit(&self, text: &str, width: f32, height: f32, largest: f32, least: f32) -> (f32, f32) {

@@ -315,6 +315,10 @@ fn hull(mut points: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
 fn smallest(hull: &[[f32; 2]]) -> Quad {
     use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
     let mut best = Quad::around(hull.iter().copied(), 0.);
+    // The outline of one or two letters has no direction to go by.
+    if best.width < best.height * 1.6 && best.height < best.width * 1.6 {
+        return best;
+    }
     for (i, a) in hull.iter().enumerate() {
         let b = hull[(i + 1) % hull.len()];
         let mut angle = (b[1] - a[1]).atan2(b[0] - a[0]) % FRAC_PI_2;
@@ -334,7 +338,7 @@ fn smallest(hull: &[[f32; 2]]) -> Quad {
 
 impl Quad {
     pub fn vertical(&self) -> bool {
-        self.height > self.width * 1.5
+        self.height > self.width * 1.3
     }
 }
 
@@ -428,6 +432,19 @@ mod tests {
             "{q:?}"
         );
         assert!(quads(&vec![0.1; w * h], w, h).is_empty());
+    }
+
+    #[test]
+    fn a_single_letter_stays_level() {
+        // Letters such as "令" or "公" are pointed, not tilted.
+        let (w, h) = (100, 100);
+        let map: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let (x, y) = ((i % w) as f32 - 50., (i / w) as f32 - 50.);
+                if x.abs() + y.abs() < 20. { 0.9 } else { 0. }
+            })
+            .collect();
+        assert_eq!(quads(&map, w, h)[0].angle, 0.);
     }
 
     #[test]

@@ -140,9 +140,9 @@ async fn read(
         sight::draw(
             renderer,
             &sight::look(&eye.picture, block),
+            block,
             size,
             translation,
-            block.centered,
             cover,
         )
     };
@@ -241,15 +241,11 @@ async fn read(
                 surface = locate(eye_now, other_now, &quad, away);
             }
         }
-        let mut quad = block.quad;
-        let line = if quad.vertical() {
-            // Letters side by side need more room than a column gives them.
-            let line = surface.width;
-            surface.width *= 2.5;
-            quad.width *= 2.5;
-            line
+        let quad = block.quad;
+        let line = if block.vertical {
+            surface.width * block.line / quad.width
         } else {
-            surface.height * block.line / block.quad.height
+            surface.height * block.line / quad.height
         }
         .max(0.002);
         let label = write(
@@ -276,14 +272,9 @@ async fn read(
             let Some(translation) = known.get(&key) else {
                 continue;
             };
-            let mut quad = block.quad;
-            let line = if quad.vertical() {
-                quad.width *= 2.5;
-                block.quad.width
-            } else {
-                block.line
-            };
-            let label = write(&block, translation, [quad.width / line, quad.height / line]);
+            let quad = block.quad;
+            let size = [quad.width / block.line, quad.height / block.line];
+            let label = write(&block, translation, size);
             placed.push((quad, label));
         }
         let (before, scale) = sight::reduced(&eye.picture, 1200);

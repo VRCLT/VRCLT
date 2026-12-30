@@ -282,26 +282,47 @@ pub struct Block {
     /// Height of one line in the picture.
     pub line: f32,
     pub centered: bool,
+    /// Whether the letters are written from top to bottom.
+    pub vertical: bool,
+    /// How much larger a label may get before it reaches the next text.
+    pub room: [f32; 2],
     lines: Vec<Quad>,
 }
 pub fn blocks(lines: &[Line]) -> Vec<Block> {
     let mut order: Vec<&Line> = lines.iter().collect();
-    order.sort_by(|a, b| a.quad.center[1].total_cmp(&b.quad.center[1]));
+    // Vertical columns are read from right to left, lines from top to bottom.
+    order.sort_by(|a, b| {
+        let key = |l: &Line| {
+            let [x, y] = l.quad.center;
+            if l.quad.vertical() { -x } else { y }
+        };
+        key(a).total_cmp(&key(b))
+    });
     let mut groups: Vec<Vec<&Line>> = Vec::new();
     for line in order {
         let above = groups.iter_mut().find(|group| {
             let last = group.last().expect("never empty");
-            !line.quad.vertical() && !last.quad.vertical() && follows(&last.quad, &line.quad)
+            match (last.quad.vertical(), line.quad.vertical()) {
+                (false, false) => follows(&last.quad, &line.quad),
+                (true, true) => next_column(&last.quad, &line.quad),
+                _ => false,
+            }
         });
         match above {
             Some(group) => group.push(line),
             None => groups.push(vec![line]),
         }
     }
-    groups
+    let mut found: Vec<Block> = groups
         .into_iter()
         .map(|group| {
-            let angle = group[0].quad.angle;
+            // The longest line knows best how the text is turned.
+            let angle = group
+                .iter()
+                .map(|l| l.quad)
+                .max_by(|a, b| a.width.max(a.height).total_cmp(&b.width.max(b.height)))
+                .expect("never empty")
+                .angle;
             let quad = Quad::around(group.iter().flat_map(|l| l.quad.corners()), angle);
             let spread = |edge: f32| {
                 let at: Vec<f32> = group
@@ -324,10 +345,70 @@ pub fn blocks(lines: &[Line]) -> Vec<Block> {
                     .sum::<f32>()
                     / group.len() as f32,
                 centered: group.len() == 1 || spread(0.) < spread(-0.5),
+                vertical: group[0].quad.vertical(),
+                room: [1.; 2],
                 lines: group.iter().map(|l| l.quad).collect(),
             }
         })
-        .collect()
+        .collect();
+    for i in 0..found.len() {
+        found[i].room = room(&found, i);
+    }
+    found
+}
+/// How far a label can grow to both sides and up and down, relative to its block:
+/// half of the way to its neighbours, as they may grow too.
+fn room(blocks: &[Block], i: usize) -> [f32; 2] {
+    let own = &blocks[i];
+    let q = own.quad;
+    let half = [q.width / 2., q.height / 2.];
+    // Wide enough for a short sentence beside a narrow sign, but not across the view.
+    let most = [
+        half[0] + own.line * 3. + half[0].min(own.line * 3.),
+        half[1] + own.line * 1.6,
+    ];
+    let mut reach = most;
+    // First to the sides, then up and down as far as that width allows.
+    for axis in 0..2 {
+        for other in blocks.iter().enumerate().filter(|o| o.0 != i) {
+            let points = other.1.quad.corners().map(|p| q.local(p));
+            let range = |axis: usize| {
+                let at = points.map(|p| p[axis]);
+                (
+                    at.into_iter().fold(f32::MAX, f32::min),
+                    at.into_iter().fold(f32::MIN, f32::max),
+                )
+            };
+            let away = |axis: usize| {
+                let (low, high) = range(axis);
+                low.max(-high) - half[axis]
+            };
+            let gap = away(axis);
+            // To the sides, a text that is a little higher or lower counts as well: both
+            // may grow up and down. One right above or below is met on that axis.
+            let beside = if axis == 0 {
+                away(1) < 0. || gap > 0. && away(1) < (own.line + other.1.line) * 1.6
+            } else {
+                away(0) < reach[0] - half[0]
+            };
+            if !beside {
+                continue;
+            }
+            reach[axis] = reach[axis].min(half[axis] + gap.max(0.) / 2.);
+        }
+    }
+    [0, 1].map(|axis| reach[axis] / half[axis].max(0.5))
+}
+/// Whether column `b` continues the text of column `a`, to the left of it.
+fn next_column(a: &Quad, b: &Quad) -> bool {
+    let size = a.width.max(b.width);
+    if size > a.width.min(b.width) * 1.45 || (a.angle - b.angle).abs() > 0.12 {
+        return false;
+    }
+    let [x, y] = a.local(b.center);
+    let gap = -x - (a.width + b.width) / 2.;
+    let top = (y - b.height / 2. + a.height / 2.).abs();
+    gap > -size * 0.5 && gap < size * 0.9 && top < size
 }
 /// Whether `b` continues the text of `a` on the next line.
 fn follows(a: &Quad, b: &Quad) -> bool {
@@ -448,7 +529,7 @@ fn letters(picture: &Picture, block: &Block, paper: [f32; 3], ink: [f32; 3]) -> 
     const USUAL: f32 = 0.8;
     let toward: [f32; 3] = std::array::from_fn(|i| ink[i] - paper[i]);
     let length: f32 = toward.iter().map(|v| v * v).sum();
-    if block.quad.vertical() || length < 1. {
+    if block.vertical || length < 1. {
         return USUAL;
     }
     let mut found: Vec<f32> = block
@@ -503,35 +584,111 @@ pub struct Label {
 }
 /// Pixels per line of the original text.
 const DENSITY: f32 = 56.;
+/// How a translation is set. Sizes are in lines of the original text.
+#[derive(Debug)]
+struct Setting {
+    text: String,
+    letters: f32,
+    size: [f32; 2],
+}
+/// Finds room for a translation. It keeps the size of the original's letters as far as
+/// possible: the label grows into the empty space around the text before the letters
+/// get noticeably smaller.
+fn set(renderer: &TextRenderer, look: &Look, block: &Block, size: [f32; 2], text: &str) -> Setting {
+    const GOOD: f32 = 0.85;
+    const LEAST: f32 = 0.6;
+    let px = |v: f32| v * DENSITY;
+    let good = look.letters * GOOD;
+    // One column of letters can stay one, in scripts that are written that way.
+    if block.vertical && block.lines.len() == 1 && text.chars().all(stands) {
+        let column: String = text
+            .split_whitespace()
+            .flat_map(str::chars)
+            .flat_map(|c| [c, '\n'])
+            .collect();
+        let column = column.trim_end();
+        let [_, tall] = renderer.measure(column, px(look.letters), px(9.));
+        let high = size[1] * block.room[1].min(1.3);
+        let letters = look.letters * (px(high) / tall).min(1.);
+        if letters >= look.letters * 0.7 {
+            let tall = renderer.measure(column, px(letters), px(9.))[1] / DENSITY;
+            return Setting {
+                text: column.into(),
+                letters,
+                size: [size[0], size[1].max(tall)],
+            };
+        }
+    }
+    let most = [0, 1].map(|i| (size[i] * block.room[i]).max(size[i]));
+    // A word is not broken while there is room for it.
+    let word = text
+        .split_whitespace()
+        .filter(|w| !w.chars().any(|c| kana(c) || han(c)))
+        // With the space after it, which would otherwise make a line of its own.
+        .map(|w| renderer.measure(&format!("{w} "), px(good), f32::INFINITY)[0] / DENSITY)
+        .fold(0., f32::max)
+        + 0.05;
+    let mut best: Option<[f32; 2]> = None;
+    let mut width = size[0];
+    loop {
+        if width >= word {
+            let [_, tall] = renderer.measure(text, px(good), px(width));
+            // The space between lines may stick out a little.
+            let high = (tall / DENSITY - 0.25).max(size[1]);
+            // As little as possible beside the original, and rather below than beside.
+            let cost = |s: [f32; 2]| s[0] * s[1] + (s[0] - size[0]) * 0.35;
+            if high <= most[1] && best.is_none_or(|b| cost([width, high]) < cost(b) * 0.97) {
+                best = Some([width, high]);
+            }
+        }
+        if width >= most[0] {
+            break;
+        }
+        width = (width * 1.1).min(most[0]);
+    }
+    // Without enough room, the letters shrink until the longest word fits.
+    let original = size;
+    let (size, least) = match best {
+        Some(size) => (size, good * 0.97),
+        None => (most, look.letters * LEAST),
+    };
+    let largest = (good * size[0] / word).clamp(look.letters * 0.45, look.letters);
+    let least = least.min(largest);
+    let (letters, tall) = renderer.fit(
+        text,
+        px(size[0]),
+        px(size[1] + 0.25),
+        px(largest),
+        px(least),
+    );
+    Setting {
+        text: text.into(),
+        letters: letters / DENSITY,
+        // Letters nobody can read help less than a label that is too tall.
+        size: [size[0], original[1].max(tall / DENSITY - 0.25)],
+    }
+}
+/// Whether a letter may stand in a vertical column.
+fn stands(c: char) -> bool {
+    hangul(c) || kana(c) || han(c) || c.is_whitespace() || matches!(c, '!' | '?' | '！' | '？')
+}
 /// Draws `text` for a block whose real size, in lines of its text, is `size`.
 pub fn draw(
     renderer: &TextRenderer,
     look: &Look,
+    block: &Block,
     size: [f32; 2],
     text: &str,
-    centered: bool,
     cover: bool,
 ) -> Label {
     const EDGE: f32 = 0.16;
     let size = size.map(|v| v.max(0.8));
+    let set = set(renderer, look, block, size, text);
     // Room for the soft edge around the block.
-    let outer = [size[0] + EDGE * 2., size[1] + EDGE * 2.];
+    let outer = set.size.map(|v| v + EDGE * 2.);
     let density = DENSITY.min(1600. / outer[0]).min(1200. / outer[1]);
-    let width = (outer[0] * density).round().max(8.) as usize;
-    let room = (outer[1] * density).round().max(8.) as usize;
+    let [width, height] = outer.map(|v| (v * density).round().max(8.) as usize);
     let pad = (EDGE * density).round() as usize;
-    let inner = (width - pad * 2).max(1);
-    // Letters up to the size of the original. A long translation gets smaller letters,
-    // and once those would be hard to read, a taller label.
-    let (letters, needed) = renderer.fit(
-        text,
-        inner as f32,
-        (room - pad * 2).max(1) as f32,
-        density * look.letters,
-        density * look.letters.min(0.46),
-    );
-    let height = room.max(needed.ceil() as usize + pad * 2);
-    let stretch = room as f32 / height as f32;
     let mut pixels = Vec::with_capacity(width * height);
     for y in 0..height {
         for x in 0..width {
@@ -552,10 +709,10 @@ pub fn draw(
         Color32::from_rgb(240, 244, 248)
     };
     renderer.write(
-        text,
-        letters,
+        &set.text,
+        set.letters * density,
         ink,
-        centered,
+        block.centered || block.vertical || set.size[0] > size[0] * 1.02,
         [width, height],
         pad,
         &mut pixels,
@@ -575,7 +732,7 @@ pub fn draw(
         width,
         height,
         rgba,
-        scale: [outer[0] / size[0], outer[1] / size[1] / stretch],
+        scale: [outer[0] / size[0], outer[1] / size[1]],
     }
 }
 
@@ -732,7 +889,7 @@ mod tests {
         assert_eq!(look.ink, [250, 240, 210]);
         assert!(apart(look.paper_at(0., 0.), [30., 90., 60.]) < 2.);
         let renderer = TextRenderer::default();
-        let short = draw(&renderer, &look, [3.2, 1.], "간판", true, true);
+        let short = draw(&renderer, &look, block, [3.2, 1.], "간판", true);
         assert_eq!(short.rgba.len(), short.width * short.height * 4);
         // The edge fades out, the middle hides what is below.
         assert!(short.rgba[3] < 60);
@@ -741,15 +898,74 @@ mod tests {
             255
         );
         assert!(short.scale[1] < 1.5);
-        let long = draw(
+    }
+
+    fn plain(letters: f32) -> Look {
+        Look {
+            paper: vec![([0.; 2], [255.; 3])],
+            ink: [0; 3],
+            letters,
+        }
+    }
+
+    #[test]
+    fn a_long_translation_takes_the_space_around_it() {
+        let renderer = TextRenderer::default();
+        let size = |b: &Block| [b.quad.width / b.line, b.quad.height / b.line];
+        let words = "이 구역은 촬영이 금지되어 있습니다";
+        // Alone on a wall the letters stay about as large as they were.
+        let alone = blocks(&[line("撮影禁止", 500., 500., 160., 40.)]).remove(0);
+        let free = set(&renderer, &plain(0.8), &alone, size(&alone), words);
+        assert!(free.letters >= 0.8 * 0.8, "{free:?}");
+        assert!(free.size[0] > 4.5 && free.size[1] < 4.3, "{free:?}");
+        // Between others it does not run over them.
+        let crowd = blocks(&[
+            line("撮影禁止", 500., 500., 160., 40.),
+            line("カフェ", 700., 500., 160., 40.),
+            line("出口はこちらです", 500., 420., 400., 60.),
+        ]);
+        let middle = crowd.iter().find(|b| b.text == "撮影禁止").unwrap();
+        assert!((middle.room[0] - 1.25).abs() < 0.01, "{:?}", middle.room);
+        assert!((middle.room[1] - 1.75).abs() < 0.01, "{:?}", middle.room);
+        // A word is never broken, even where it has to get smaller.
+        let word = set(
             &renderer,
-            &look,
-            [3.2, 1.],
-            "아주 길게 늘어난 번역문은 아래로 더 커집니다",
-            true,
-            true,
+            &plain(0.8),
+            middle,
+            size(middle),
+            "Photographieren verboten",
         );
-        assert!(long.scale[1] > 1.6 && long.scale[0] == short.scale[0]);
+        let widest = renderer.measure("Photographieren", word.letters * DENSITY, 9000.)[0];
+        assert!(widest <= word.size[0] * DENSITY, "{word:?}");
+        let tight = set(&renderer, &plain(0.8), middle, size(middle), "촬영 금지");
+        assert!(tight.size[0] <= 5.01 && tight.size[1] <= 1.76, "{tight:?}");
+        assert!(tight.letters >= 0.8 * 0.8, "{tight:?}");
+    }
+
+    #[test]
+    fn columns_are_read_from_right_to_left() {
+        let found = blocks(&[
+            line("お静かに", 100., 200., 30., 130.),
+            line("館内では", 140., 200., 30., 130.),
+            line("出口", 400., 170., 30., 60.),
+        ]);
+        let texts: Vec<_> = found.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(texts, ["出口", "館内では\nお静かに"]);
+        assert!(found.iter().all(|b| b.vertical));
+        let renderer = TextRenderer::default();
+        let size = |b: &Block| [b.quad.width / b.line, b.quad.height / b.line];
+        // A short word stays a column, another script lies across it in large letters.
+        let exit = set(&renderer, &plain(0.8), &found[0], size(&found[0]), "출구");
+        assert_eq!(exit.text, "출\n구");
+        assert!(exit.letters > 0.55 && exit.size[0] < 1.1, "{exit:?}");
+        let exit = set(
+            &renderer,
+            &plain(0.8),
+            &found[0],
+            size(&found[0]),
+            "Exit here",
+        );
+        assert!(exit.letters > 0.6 && exit.size[0] > 1.2, "{exit:?}");
     }
 
     #[tokio::test]
@@ -784,7 +1000,7 @@ mod tests {
                 block.quad.width / block.line,
                 block.quad.height / block.line,
             ];
-            let label = draw(&renderer, &look, size, &text, block.centered, true);
+            let label = draw(&renderer, &look, &block, size, &text, true);
             paste(&mut after, block.quad, &label, true);
         }
         image.as_mut().copy_from_slice(&after.rgb);

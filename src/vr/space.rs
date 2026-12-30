@@ -73,10 +73,6 @@ fn depth(eye: &Eye, other: &Eye, quad: &Quad, from: f32, to: f32) -> Option<f32>
             quad.at(from + (to - from) * u, v)
         })
         .collect();
-    let grey = |picture: &Picture, [x, y]: [f32; 2]| {
-        let [r, g, b] = picture.sample(x - 0.5, y - 0.5);
-        r * 0.299 + g * 0.587 + b * 0.114
-    };
     let own: Vec<f32> = places.iter().map(|&p| grey(&eye.picture, p)).collect();
     let score = |depth: f32| {
         let mut theirs = Vec::with_capacity(own.len());
@@ -118,6 +114,10 @@ fn depth(eye: &Eye, other: &Eye, quad: &Quad, from: f32, to: f32) -> Option<f32>
     }
     Some(at(((low + high) / 2.).max(0.)))
 }
+fn grey(picture: &Picture, [x, y]: [f32; 2]) -> f32 {
+    let [r, g, b] = picture.sample(x - 0.5, y - 0.5);
+    r * 0.299 + g * 0.587 + b * 0.114
+}
 /// Correlation of two sets of brightness, 1 for the same picture.
 fn similar(a: &[f32], b: &[f32]) -> f32 {
     let n = a.len() as f32;
@@ -145,6 +145,18 @@ pub struct Surface {
 /// How far away a text is, if both eyes agree on it.
 pub fn distance(eye: &Eye, other: &Eye, quad: &Quad) -> Option<f32> {
     depth(eye, other, quad, -0.5, 0.5)
+}
+/// Where the line of sight through a place in the picture meets a wall through `on`.
+fn hit(eye: &Eye, place: [f32; 2], on: V3, normal: V3, usual: f32) -> V3 {
+    let from = eye.pose.pos();
+    let ray = sub(eye.point(place, 1.), from);
+    let slope = dot(ray, normal);
+    let t = if slope.abs() < 1e-4 {
+        usual
+    } else {
+        (dot(sub(on, from), normal) / slope).clamp(0.1, FAR * 1.5)
+    };
+    std::array::from_fn(|i| from[i] + ray[i] * t)
 }
 /// Finds the surface a text is written on. Text is on upright surfaces: that is
 /// what tells the tilt of the wall from the slant of the writing. `usual` is the
@@ -174,6 +186,27 @@ pub fn locate(eye: &Eye, other: &Eye, quad: &Quad, usual: f32) -> Surface {
     let apart = sub(other.pose.pos(), eye_at);
     let pixel = (eye.slopes[1] - eye.slopes[0]).abs() / eye.picture.width as f32;
     let blur = distance * distance * pixel * 0.5 / dot(apart, apart).sqrt().max(0.01);
+    // Where the eyes do not tell, the wall is taken to face the viewer and to stand
+    // upright. Leaning it towards the eyes would lay down whatever hangs high or low.
+    // Only a text far above or below has to lean to be readable.
+    let faces = Some([toward[0], 0., toward[2]])
+        .filter(|_| toward[1].abs() < 0.75)
+        .and_then(unit);
+    let facing = faces.unwrap_or_else(|| {
+        unit(sub(toward, along_view.map(|v| v * dot(toward, along_view)))).unwrap_or(toward)
+    });
+    let agree = |normal, on| {
+        let (mut own, mut theirs) = (Vec::new(), Vec::new());
+        for i in 0..32 * 10 {
+            let u = ((i % 32) as f32 + 0.5) / 32. - 0.5;
+            let v = ((i / 32) as f32 + 0.5) / 10. - 0.5;
+            let place = quad.at(u, v);
+            let there = other.project(hit(eye, place, on, normal, distance))?;
+            own.push(grey(&eye.picture, place));
+            theirs.push(grey(&other.picture, there));
+        }
+        Some(similar(&own, &theirs))
+    };
     let slanted = halves.filter(|_| whole.is_some()).and_then(|(a, b)| {
         let span = sub(b, a);
         if dot(span, span).sqrt() < blur * 3. {
@@ -182,27 +215,32 @@ pub fn locate(eye: &Eye, other: &Eye, quad: &Quad, usual: f32) -> Surface {
         let x = unit(span)?;
         let normal = unit(cross(x, up))?;
         // A surface seen almost edge-on could not have been read: a false match.
-        (dot(normal, toward) > 0.25 && dot(x, along_view) > 0.2).then(|| {
-            let middle = std::array::from_fn(|i| (a[i] + b[i]) / 2.);
-            (x, normal, middle)
+        if dot(normal, toward) < 0.4 || dot(x, along_view) < 0.2 {
+            return None;
+        }
+        // Each half may have been matched wrongly. A real tilt makes the whole text
+        // look more alike in both eyes than a wall that faces the viewer.
+        let middle = std::array::from_fn(|i| (a[i] + b[i]) / 2.);
+        let (tilted, flat) = (agree(normal, middle)?, agree(facing, center)?);
+        (1. - tilted < (1. - flat) * 0.75).then_some((normal, middle))
+    });
+    let upright = slanted.is_some() || faces.is_some();
+    let (normal, on) = slanted.unwrap_or((facing, center));
+    let hit = |place| hit(eye, place, on, normal, distance);
+    // Along the writing as it is seen, or level if it nearly is: the detector is not
+    // sure of the slant of a short word, and the head may lean over.
+    let seen = unit(sub(hit(quad.at(0.5, 0.)), hit(quad.at(-0.5, 0.)))).unwrap_or(along_view);
+    let x = Some(cross(up, normal))
+        .filter(|_| upright)
+        .and_then(unit)
+        .filter(|level| {
+            let rise = dot(seen, cross(normal, *level)).abs();
+            let along = dot(seen, *level);
+            let long = (quad.width / quad.height.max(1.)).max(1.);
+            along > 0.7 && rise / along * long < 0.4
         })
-    });
-    let (x, normal, on) = slanted.unwrap_or_else(|| {
-        let normal =
-            unit(sub(toward, along_view.map(|v| v * dot(toward, along_view)))).unwrap_or(toward);
-        (along_view, normal, center)
-    });
+        .unwrap_or(seen);
     let y = cross(normal, x);
-    let hit = |place: [f32; 2]| {
-        let ray = sub(eye.point(place, 1.), eye_at);
-        let slope = dot(ray, normal);
-        let t = if slope.abs() < 1e-4 {
-            distance
-        } else {
-            (dot(sub(on, eye_at), normal) / slope).clamp(0.1, FAR * 1.5)
-        };
-        std::array::from_fn::<f32, 3, _>(|i| eye_at[i] + ray[i] * t)
-    };
     let size = |a, b| {
         let d = sub(b, a);
         dot(d, d).sqrt()
@@ -229,10 +267,6 @@ pub fn same_moment(eye: &Eye, other: &Eye) -> bool {
     };
     let (eye, other) = (small(eye), small(other));
     let (w, h) = (eye.picture.width as f32, eye.picture.height as f32);
-    let grey = |picture: &Picture, [x, y]: [f32; 2]| {
-        let [r, g, b] = picture.sample(x - 0.5, y - 0.5);
-        r * 0.299 + g * 0.587 + b * 0.114
-    };
     let mut totals = [0f32; REACH as usize * 2 + 1];
     let mut used = 0;
     for i in 0..ACROSS * DOWN {
@@ -304,10 +338,6 @@ pub fn same_moment(eye: &Eye, other: &Eye) -> bool {
 pub fn again(before: &Eye, quad: &Quad, surface: &Surface, now: &Eye) -> Option<Quad> {
     const N: usize = 40;
     const M: usize = 10;
-    let grey = |picture: &Picture, [x, y]: [f32; 2]| {
-        let [r, g, b] = picture.sample(x - 0.5, y - 0.5);
-        r * 0.299 + g * 0.587 + b * 0.114
-    };
     let place = |u: f32, v: f32| {
         now.project(
             surface
@@ -387,10 +417,6 @@ impl Surface {
 /// How well a found surface agrees with the other eye, for measuring on a headset.
 #[cfg(test)]
 pub fn report(eye: &Eye, other: &Eye, quad: &Quad, found: &Surface) -> String {
-    let grey = |p: &Picture, [x, y]: [f32; 2]| {
-        let [r, g, b] = p.sample(x - 0.5, y - 0.5);
-        r * 0.299 + g * 0.587 + b * 0.114
-    };
     let places: Vec<_> = (0..40 * 12)
         .map(|i| {
             quad.at(
@@ -621,5 +647,69 @@ mod tests {
         assert!((found.pose.pos()[2] + 2.).abs() < 0.01);
         assert!((found.pose.0[2][2] - 1.).abs() < 0.01);
         assert!((found.width - 0.8).abs() < 0.01 && (found.height - 0.2).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_label_stands_upright_where_the_eyes_do_not_agree() {
+        let blank = |x: f32| Eye {
+            picture: Picture {
+                width: 1000,
+                height: 1000,
+                rgb: vec![70; 3_000_000],
+            },
+            slopes: [-1., 1., 1., -1.],
+            pose: Pose::IDENTITY.at([x, 1.6, 0.]),
+        };
+        // A sign well below the eyes, and a single letter with the head leaning over.
+        for (center, roll) in [([500., 800.], 0.), ([500., 200.], 0.), ([500., 700.], 12.)] {
+            let quad = Quad {
+                center,
+                width: if roll > 0. { 40. } else { 200. },
+                height: 40.,
+                angle: 0.,
+            };
+            let [mut a, mut b] = [blank(0.), blank(0.064)];
+            for eye in [&mut a, &mut b] {
+                let at = eye.pose.pos();
+                eye.pose = turned(0., roll, at);
+            }
+            let found = locate(&a, &b, &quad, 2.);
+            assert!(found.pose.0[1][1] > 0.995, "{center:?}: {:?}", found.pose);
+            // It still covers the text it stands for.
+            let middle = a.project(found.pose.pos()).unwrap();
+            assert!((middle[0] - center[0]).abs() < 1. && (middle[1] - center[1]).abs() < 1.);
+        }
+    }
+
+    #[test]
+    fn a_grainy_picture_does_not_turn_a_label_away() {
+        let mut turned_away = vec![];
+        // Pictures on which the halves alone gave 26 to 58 degrees.
+        for seed in 0..6u32 {
+            let sign = Surface {
+                pose: turned(0., 0., [0.1, 1.5, -2.2]),
+                width: 0.4,
+                height: 0.08,
+            };
+            let head = turned(0., 0., [0., 1.6, 0.]);
+            let mut state = seed * 7919 + 1;
+            let [left, right] = [-0.032, 0.032].map(|x| {
+                let mut eye = see(head.offset([x, 0., 0.]), &sign);
+                for v in &mut eye.picture.rgb {
+                    state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                    *v = (f32::from(*v) + ((state >> 24) as f32 - 128.) * 0.55).clamp(0., 255.)
+                        as u8;
+                }
+                eye
+            });
+            let [a, b, c, d] = [[-0.2, 0.], [0.2, 0.], [0., 0.04], [0., -0.04]]
+                .map(|[x, y]| left.project(sign.pose.offset([x, y, 0.]).pos()).unwrap());
+            let found = locate(&left, &right, &Quad::around([a, b, c, d], 0.), 2.);
+            let yaw = found.pose.0[0][2].atan2(found.pose.0[2][2]).to_degrees();
+            if yaw.abs() > 25. {
+                turned_away.push(yaw.round());
+            }
+        }
+        assert!(turned_away.is_empty(), "{turned_away:?}");
     }
 }
