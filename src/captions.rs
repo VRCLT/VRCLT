@@ -128,6 +128,33 @@ impl Row {
     }
 }
 
+/// Shows the same words said again and again ("응", "응", "응") as one line, the
+/// newest. Listeners take turns with such short replies, so those also count as
+/// repeated when the speaker changes; a longer sentence only from one speaker.
+pub fn fold<T>(rows: Vec<T>, row: impl Fn(&T) -> (bool, &Row)) -> Vec<T> {
+    fn words(r: &Row) -> &str {
+        r.body
+            .trim_matches(|c: char| c.is_whitespace() || ".,!?~…。、！？〜".contains(c))
+    }
+    let mut kept: Vec<T> = Vec::with_capacity(rows.len());
+    for next in rows {
+        if let Some(last) = kept.last_mut() {
+            let ((side, a), (other, b)) = (row(last), row(&next));
+            let said = words(a);
+            if side == other
+                && !said.is_empty()
+                && said == words(b)
+                && (a.label == b.label || said.chars().count() <= 6)
+            {
+                *last = next;
+                continue;
+            }
+        }
+        kept.push(next);
+    }
+    kept
+}
+
 pub fn recent(lane: &Lane, lang: Lang, count: usize, seconds: f64, source: bool) -> Vec<Row> {
     let transcript = lane.captions.lock();
     let pending = transcript
@@ -153,12 +180,14 @@ pub fn recent(lane: &Lane, lang: Lang, count: usize, seconds: f64, source: bool)
     // The HMD clips from the top. Reserve the bottom line for the most recent
     // visible words even if they translate a speaker who started earlier.
     visible.sort_by_key(|r| r.0);
-    let limit = count + usize::from(visible.iter().any(|r| r.2));
-    visible
+    let rows = visible
         .iter()
-        .skip(visible.len().saturating_sub(limit))
         .map(|(_, c, live, _)| Row::new(c, lang, source, *live, false))
-        .collect()
+        .collect();
+    let mut rows = fold(rows, |r| (false, r));
+    let limit = count + usize::from(rows.iter().any(|r| r.partial));
+    rows.drain(..rows.len().saturating_sub(limit));
+    rows
 }
 
 // Use the same bundled fonts, wrapping and speaker palette on both native overlays.
@@ -462,6 +491,40 @@ mod tests {
             Row::new(&c, Lang::Ko, true, false, false).inline(24.).text,
             "hello"
         );
+    }
+    #[test]
+    fn the_same_short_reply_again_and_again_is_one_line() {
+        let lane = Lane::new(true, 16000, true, Default::default(), None);
+        let say = |text: &str, who: &str| {
+            lane.fragment(false, text, who);
+            lane.finish();
+        };
+        say("어제 뭐 했어?", "1");
+        for who in ["2", "1", "2", "2"] {
+            say("응.", who);
+        }
+        let shown = || -> Vec<_> {
+            recent(&lane, Lang::Ko, 3, 7., false)
+                .into_iter()
+                .map(|r| (r.label, r.body))
+                .collect()
+        };
+        let row = |who: &str, text: &str| (format!("화자 {who}"), text.to_owned());
+        assert_eq!(shown(), [row("1", "어제 뭐 했어?"), row("2", "응.")]);
+        // Words that only begin the same way are a line of their own.
+        lane.fragment(false, "응, 갔다 왔어", "2");
+        assert_eq!(shown().len(), 3);
+        lane.finish();
+        // Two people saying the same sentence are two people.
+        say("내일 같이 갈까요?", "1");
+        say("내일 같이 갈까요?", "2");
+        say("내일 같이 갈까요?", "2");
+        assert_eq!(
+            shown()[1..],
+            [row("1", "내일 같이 갈까요?"), row("2", "내일 같이 갈까요?")]
+        );
+        // Nothing is lost from the conversation itself.
+        assert_eq!(lane.captions.lock().history.len(), 9);
     }
     #[test]
     fn scrolls_recent_turns_with_stable_colors_and_live_tail() {

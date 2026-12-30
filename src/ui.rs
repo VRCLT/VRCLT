@@ -1511,6 +1511,7 @@ impl Studio {
                 }
                 lines.push((
                     at,
+                    i == 0,
                     crate::captions::Row::new(cap, l, show_source, partial, i == 0),
                 ))
             };
@@ -1531,6 +1532,10 @@ impl Studio {
             }
         }
         lines.sort_by_key(|line| line.0);
+        let lines: Vec<_> = crate::captions::fold(lines, |(_, mine, row)| (*mine, row))
+            .into_iter()
+            .map(|(at, _, row)| (at, row))
+            .collect();
         subtitles::history(ui, &lines, l, self.running, console_font as f32);
         if self.running {
             ctx.request_repaint_after(Duration::from_millis(120));
