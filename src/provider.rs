@@ -409,6 +409,7 @@ pub async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
                     e.to_string().replace(&key, "[redacted]")
                 };
                 *lane.issue.lock() = detail.chars().take(250).collect();
+                lane.note(format!("engine stopped: {}", lane.issue.lock()));
                 if key_rejected(&detail) {
                     lane.phase(Phase::Stopped);
                     return;
@@ -468,6 +469,8 @@ impl SentAudio {
 /// is being said. It stays like that until its session ends.
 #[derive(Default)]
 struct Loop {
+    /// Characters recognised so far.
+    heard: usize,
     word: String,
     words: VecDeque<String>,
 }
@@ -476,6 +479,7 @@ impl Loop {
     const SAME: usize = 12;
     fn hear(&mut self, text: &str) {
         for c in text.chars() {
+            self.heard += 1;
             if !crate::captions::ends_word(c) {
                 self.word.push(c);
                 continue;
@@ -802,6 +806,26 @@ impl Turn {
 fn pads_now(voice_age: Option<Duration>, turn_end: Duration, since_audio: Duration) -> bool {
     voice_age.is_none_or(|age| age > turn_end) || since_audio >= Duration::from_millis(250)
 }
+/// What one connection was given and answered, noted when it ends for whatever reason.
+struct Tally<'a> {
+    lane: &'a Lane,
+    speech: Duration,
+    answers: usize,
+    heard: usize,
+}
+impl Drop for Tally<'_> {
+    fn drop(&mut self) {
+        self.lane.note(format!(
+            "connection closed after {:.1} s of audio, {} answers, {} characters heard",
+            self.speech.as_secs_f64(),
+            self.answers,
+            self.heard
+        ));
+    }
+}
+/// Soniox answers about once a second while it is given audio, even noise. After this much
+/// without a word from it, the connection is dead even if it still looks open.
+const UNANSWERED: Duration = Duration::from_secs(10);
 async fn stream(
     c: &Config,
     p: &str,
@@ -851,6 +875,14 @@ async fn stream(
     let mut first_audio = true;
     let mut padding_left = Duration::ZERO;
     let mut gemini_turn_open = false;
+    let mut tally = Tally {
+        lane: l,
+        speech: Duration::ZERO,
+        answers: 0,
+        heard: 0,
+    };
+    // Audio sent since the last answer.
+    let mut unanswered = Duration::ZERO;
     let silence = audio_packet(
         p,
         vec![0; (l.rate as f64 * duration.as_secs_f64()) as usize * 2],
@@ -860,6 +892,8 @@ async fn stream(
             entry = ws.next() => {
                 let msg = entry.ok_or_else(|| anyhow!("Connection ended"))??;
                 let Some(v) = event(msg)? else { continue };
+                unanswered = Duration::ZERO;
+                tally.answers += 1;
                 let kind = text(&v, "type");
                 if kind == "error" && text(&v["error"], "message").contains("still processing") {
                     continue;
@@ -877,7 +911,12 @@ async fn stream(
                     gemini_turn_open = false;
                     padding_left = Duration::ZERO;
                 }
-                if turn.update(p, &v, l, speak, &tts)? {
+                let done = turn.update(p, &v, l, speak, &tts)?;
+                tally.heard = turn.heard.heard;
+                if done {
+                    if turn.heard.stuck() {
+                        l.note("the same word over and over, starting again");
+                    }
                     return Ok(());
                 }
             }
@@ -886,6 +925,10 @@ async fn stream(
                 let voice = *l.last_voice.lock();
                 let real = !pcm.is_empty() && (first_audio || voice.is_some_and(|v| v.elapsed() <= turn_end || Some(v) > *sent_voice));
                 let packet = if real {
+                    let length = Duration::from_secs_f64(pcm.len() as f64 / 2. / l.rate as f64);
+                    tally.speech += length;
+                    unanswered += length;
+                    ensure!(p != "soniox" || unanswered < UNANSWERED, "Soniox stopped answering");
                     if let Some(audio) = &mut turn.audio { audio.record(&pcm); }
                     last_real = Instant::now();
                     first_audio = false;
@@ -1292,6 +1335,34 @@ mod tests {
                 assert_eq!(lane.tts.drain(), [1, 2]);
             }
         }
+    }
+    #[tokio::test]
+    async fn a_connection_that_stops_answering_is_given_up() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            while ws.next().await.is_some_and(|m| m.is_ok()) {}
+        });
+        let lane = Lane::new(true, 16000, true, Default::default(), None);
+        let mut socket = connect(&url, "soniox", "fixture").await.unwrap();
+        let (tx, _rx) = mpsc::channel(8);
+        let config = Config::default();
+        let mut sent = None;
+        let run = stream(&config, "soniox", &lane, false, &mut socket, tx, &mut sent);
+        let talk = async {
+            loop {
+                *lane.last_voice.lock() = Some(Instant::now());
+                lane.input.push(&[1; 16000 * 2]);
+                tokio::time::sleep(Duration::from_millis(60)).await;
+            }
+        };
+        let ended = tokio::select! {
+            result = timeout(Duration::from_secs(5), run) => result.expect("must give up"),
+            _ = talk => unreachable!(),
+        };
+        assert!(ended.unwrap_err().to_string().contains("stopped answering"));
     }
     #[tokio::test]
     async fn soniox_speech_reuses_one_connection_and_plays_sentences_in_the_order_spoken() {

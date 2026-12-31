@@ -26,6 +26,7 @@ pub(super) fn history(
     lines: &[(Instant, Row)],
     l: Lang,
     running: bool,
+    captions: bool,
     size: f32,
 ) -> scroll_area::ScrollAreaOutput<()> {
     let space_below_title =
@@ -74,6 +75,17 @@ pub(super) fn history(
                     ui.spacing_mut().item_spacing.y = 4.;
                     for (_, row) in lines {
                         ui.add(Label::new(row.inline(size)).wrap());
+                    }
+                    if running && !captions {
+                        ui.colored_label(
+                            ALERT,
+                            l.t(
+                                "상대방 자막이 꺼져 있습니다. 위의 상대방 자막 스위치를 켜면 다시 나옵니다.",
+                                "Captions for others are off. Turn on their switch above to see them.",
+                                "相手の字幕がオフです。上のスイッチをオンにすると表示されます。",
+                                "对方字幕已关闭。打开上方的开关即可显示。",
+                            ),
+                        );
                     }
                 })
         })
@@ -508,7 +520,7 @@ mod tests {
                         ScrollArea::vertical().show(ui, |ui| {
                             ui.add_space(200.);
                             let top = ui.next_widget_position().y;
-                            history(ui, &entries[..count], Lang::Ko, true, 17.);
+                            history(ui, &entries[..count], Lang::Ko, true, count == 1, 17.);
                             heights.push(ui.min_rect().bottom() - top);
                         });
                     });
@@ -553,7 +565,7 @@ mod tests {
             let _ = ctx.run(input, |ctx| {
                 CentralPanel::default().show(ctx, |ui| {
                     ScrollArea::vertical().show(ui, |ui| {
-                        offset = history(ui, &entries[..count], Lang::En, true, 17.)
+                        offset = history(ui, &entries[..count], Lang::En, true, true, 17.)
                             .state
                             .offset
                             .y;

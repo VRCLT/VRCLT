@@ -260,6 +260,20 @@ impl Studio {
         }
         match c.save(&self.path) {
             Ok(()) => {
+                for i in [false, true] {
+                    let on = c.translation_active(i);
+                    if on != self.cfg.translation_active(i) {
+                        let name = if i {
+                            "their captions"
+                        } else {
+                            "my translation"
+                        };
+                        crate::journal::note(format!(
+                            "{name} switched {}",
+                            if on { "on" } else { "off" }
+                        ));
+                    }
+                }
                 self.cfg = c;
                 self.error.clear();
                 true
@@ -347,7 +361,51 @@ impl Studio {
         self.running = false;
         self.update_vr();
     }
+    /// What the session is doing, so that a switch left off is not taken for a fault.
+    fn session_state(&self) -> (&'static str, Color32) {
+        let l = self.lang;
+        if !self.running {
+            return (l.t("대기 중", "Standby", "待機中", "待机"), MUTE);
+        }
+        match [false, true].map(|i| self.cfg.translation_active(i)) {
+            [true, true] => (l.t("통역 중", "Translating", "通訳中", "翻译中"), MINT),
+            [true, false] => (
+                l.t(
+                    "상대방 자막 꺼짐",
+                    "Their captions off",
+                    "相手の字幕オフ",
+                    "对方字幕已关闭",
+                ),
+                ALERT,
+            ),
+            [false, true] => (
+                l.t(
+                    "상대방 자막만 켜짐",
+                    "Captions only",
+                    "相手の字幕のみ",
+                    "仅对方字幕",
+                ),
+                MINT,
+            ),
+            [false, false] => (
+                l.t(
+                    "번역·자막 꺼짐",
+                    "All switched off",
+                    "翻訳・字幕オフ",
+                    "翻译和字幕已关闭",
+                ),
+                ALERT,
+            ),
+        }
+    }
     fn start(&mut self, ctx: &Context) {
+        crate::journal::note(format!(
+            "session started: my translation {}, their captions {}, engines {} and {}",
+            self.cfg.translation_active(false),
+            self.cfg.translation_active(true),
+            self.cfg.engine(false),
+            self.cfg.engine(true)
+        ));
         if let Err((n, e)) = Self::validate(&self.cfg, self.lang, self.cable()) {
             self.start_vr(ctx);
             self.setup_page(n);
@@ -616,18 +674,10 @@ impl Studio {
                 ui.painter()
                     .hline(row.x_range(), row.top(), Stroke::new(1_f32, LINE));
                 ui.horizontal_centered(|ui| {
-                    let color = if self.running { MINT } else { MUTE };
+                    let (state, color) = self.session_state();
                     let (r, _) = ui.allocate_exact_size(vec2(9., 9.), Sense::hover());
                     ui.painter().circle_filled(r.center(), 3.5, color);
-                    ui.label(
-                        RichText::new(if self.running {
-                            l.t("통역 실행 중", "Session running", "通訳中", "翻译中")
-                        } else {
-                            l.t("대기 중", "Standby", "待機中", "待机")
-                        })
-                        .color(color)
-                        .size(13.),
-                    );
+                    ui.label(RichText::new(state).color(color).size(13.));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().interact_size.y = 36.;
                         ui.spacing_mut().item_spacing.x = 14.;
@@ -710,16 +760,13 @@ impl Studio {
             .filter(|i| self.cfg.translation_active(*i))
             .all(|i| self.cfg.engine_ready(self.cfg.engine(i)));
         let on = self.cfg.b("/sight/enabled");
+        let (state, color) = self.session_state();
         let rows = [
             (
                 Page::Live,
                 l.t("대화", "Talk", "会話", "对话"),
-                if self.running {
-                    l.t("통역 중", "Translating", "通訳中", "翻译中").to_owned()
-                } else {
-                    l.t("대기 중", "Standby", "待機中", "待机").to_owned()
-                },
-                if self.running { SKY } else { MUTE },
+                state.to_owned(),
+                if color == MINT { SKY } else { color },
             ),
             (
                 Page::Sight,
@@ -1536,7 +1583,8 @@ impl Studio {
             .into_iter()
             .map(|(at, _, row)| (at, row))
             .collect();
-        subtitles::history(ui, &lines, l, self.running, console_font as f32);
+        let captions = self.cfg.translation_active(true);
+        subtitles::history(ui, &lines, l, self.running, captions, console_font as f32);
         if self.running {
             ctx.request_repaint_after(Duration::from_millis(120));
         }

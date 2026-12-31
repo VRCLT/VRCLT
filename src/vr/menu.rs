@@ -144,8 +144,14 @@ impl Menu {
                     .saturating_add_signed(step as isize)
                     .min(self.names.len().saturating_sub(1) / 4);
             }
-            Command::Lane(0) => return Some(Action::ToggleTranslation),
-            Command::Lane(1) => return Some(Action::ToggleSubtitles),
+            Command::Lane(0) => {
+                crate::journal::note("my translation pressed in VR");
+                return Some(Action::ToggleTranslation);
+            }
+            Command::Lane(1) => {
+                crate::journal::note("their captions pressed in VR");
+                return Some(Action::ToggleSubtitles);
+            }
             Command::Lane(_) => {}
             Command::Original => return Some(Action::CaptionDisplay(DisplayChange::Original)),
             Command::Font(step) => return Some(Action::CaptionDisplay(DisplayChange::Font(step))),

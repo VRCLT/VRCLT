@@ -100,6 +100,7 @@ impl Hotkeys {
                     if !in_vr && platform::process_id("vrserver").is_some() {
                         continue;
                     }
+                    crate::journal::note(format!("hotkey {} pressed", msg.wParam));
                     match msg.wParam {
                         1 => Action::ToggleTranslation,
                         2 => Action::ToggleSubtitles,

@@ -405,12 +405,19 @@ impl Lane {
         let mut v = self.capture.lock();
         if *v != p {
             *v = p;
+            self.note(format!("audio {p:?}"));
             self.repaint();
         }
     }
     pub fn phase(&self, p: Phase) {
-        *self.phase.lock() = p;
+        if std::mem::replace(&mut *self.phase.lock(), p) != p {
+            self.note(format!("engine {p:?}"));
+        }
         self.repaint();
+    }
+    pub fn note(&self, text: impl std::fmt::Display) {
+        let side = if self.inbound { "theirs" } else { "mine" };
+        crate::journal::note(format!("{side}: {text}"));
     }
     pub fn sleep(&self, d: Duration) {
         let end = Instant::now() + d;
@@ -674,6 +681,7 @@ impl Route {
             while lane.alive() {
                 lane.audio_issue.lock().clear();
                 if let Err(e) = audio::capture(&cfg, &lane, &echo, raw.as_deref()) {
+                    lane.note(format!("audio stopped: {e:#}"));
                     *lane.audio_issue.lock() = format!("{e:#}");
                     lane.capture_phase(Phase::Retry);
                     lane.repaint();

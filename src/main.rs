@@ -3,6 +3,7 @@ mod audio;
 mod captions;
 mod config;
 mod hotkeys;
+mod journal;
 mod labels;
 mod local;
 mod osc;
