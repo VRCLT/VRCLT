@@ -525,6 +525,8 @@ pub(crate) fn frame_processor<'a>(
     let mut gpu_requested = false;
     let mut was_gpu = false;
     let mut gpu = None;
+    // Tells apart a quiet game, speech that was missed and speech that was sent on.
+    let (mut loudest, mut spoken, mut noted) = (0_f32, 0_u32, Instant::now());
     *lane.gpu_filter.lock() = reuse::Status::Idle;
     Ok(move |frame: &mut [i16; FRAME]| -> Result<()> {
         let level = rms(frame);
@@ -537,6 +539,19 @@ pub(crate) fn frame_processor<'a>(
             Some(gate) => Some(gate.process(frame)?),
             None => None,
         };
+        if let Some((open, _)) = source_open {
+            loudest = loudest.max(level);
+            spoken += u32::from(open);
+            if noted.elapsed() >= Duration::from_secs(60) {
+                if loudest >= 1. {
+                    lane.note(format!(
+                        "last minute: loudest sound {loudest:.0}, {:.0} s let through as speech",
+                        f64::from(spoken) * 0.016
+                    ));
+                }
+                (loudest, spoken, noted) = (0., 0, Instant::now());
+            }
+        }
         let input_level = if source_open.is_some() {
             rms(frame)
         } else {
@@ -855,6 +870,47 @@ mod tests {
             std::hint::black_box(detector.predict_i16(std::hint::black_box(frame)));
         }
         println!("vad_ms={:.3}", start.elapsed().as_secs_f64() * 1000.);
+    }
+    /// Writes what the engine would be sent for each game recording, at real speed.
+    #[test]
+    #[ignore = "Requires VRCLT_GAME_DIR with raw mono 48 kHz signed 16-bit *.pcm files"]
+    fn writes_what_is_sent_for_game_recordings() {
+        let dir = std::env::var_os("VRCLT_GAME_DIR").unwrap();
+        std::thread::scope(|scope| {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().is_none_or(|e| e != "pcm") {
+                    continue;
+                }
+                scope.spawn(move || {
+                    let pcm = std::fs::read(&path).unwrap();
+                    let mut cfg = Config::default();
+                    let filter = std::env::var_os("VRCLT_TEST_ORIGINAL").is_none();
+                    cfg.data["inbound"]["speech_filter"] = filter.into();
+                    let lane = Lane::new(true, 16000, true, Default::default(), None);
+                    lane.speech_filter.store(filter, Ordering::Relaxed);
+                    let echo = Mutex::default();
+                    let mut feed = frame_processor(&cfg, &lane, &echo).unwrap();
+                    let (mut sent, mut next) = (Vec::new(), Instant::now());
+                    for block in pcm.chunks_exact(FRAME * 2) {
+                        let mut frame = std::array::from_fn(|i| {
+                            i16::from_le_bytes([block[i * 2], block[i * 2 + 1]])
+                        });
+                        feed(&mut frame).unwrap();
+                        let heard = lane.input.drain();
+                        // The engine is given silence while nothing is let through.
+                        sent.extend(if heard.is_empty() {
+                            vec![0; 512]
+                        } else {
+                            heard
+                        });
+                        next += Duration::from_millis(16);
+                        std::thread::sleep(next.saturating_duration_since(Instant::now()));
+                    }
+                    std::fs::write(path.with_extension("sent"), sent).unwrap();
+                });
+            }
+        });
     }
     #[test]
     fn decimation_preserves_dc_across_boundaries() {
