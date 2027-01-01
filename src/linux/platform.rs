@@ -57,7 +57,7 @@ pub fn single_instance(name: &str, _focus_existing: bool) -> std::io::Result<Opt
 }
 
 /// The program a command line starts. Wine keeps the Windows path of a game there.
-fn program(cmdline: &[u8]) -> String {
+pub(crate) fn program(cmdline: &[u8]) -> String {
     let first = cmdline.split(|&b| b == 0).next().unwrap_or_default();
     let name = first
         .rsplit(|b| matches!(b, b'/' | b'\\'))
@@ -67,7 +67,7 @@ fn program(cmdline: &[u8]) -> String {
     name.strip_suffix(".exe").unwrap_or(&name).to_owned()
 }
 /// The parent is the second field after the name, which can itself hold brackets.
-fn parent(stat: &str) -> Option<u32> {
+pub(crate) fn parent(stat: &str) -> Option<u32> {
     stat.rsplit_once(')')?
         .1
         .split_whitespace()

@@ -54,7 +54,63 @@ impl Lang {
             "Windows 中没有该语言的语音，因此只发送文字。请添加语音后重新查找。",
         )
     }
+    /// What carries the translated voice into the chat app's microphone.
+    pub fn cable(self) -> &'static str {
+        if cfg!(windows) {
+            "VB-CABLE"
+        } else {
+            self.t(
+                "가상 마이크",
+                "Virtual microphone",
+                "仮想マイク",
+                "虚拟麦克风",
+            )
+        }
+    }
+    /// Windows needs a driver from VB-Audio. Linux can add the devices by itself.
+    pub fn add_cable(self) -> &'static str {
+        if cfg!(windows) {
+            self.t(
+                "VB-Cable 설치",
+                "Install VB-Cable",
+                "VB-Cable を導入",
+                "安装 VB-Cable",
+            )
+        } else {
+            self.t(
+                "가상 마이크 추가",
+                "Add virtual microphone",
+                "仮想マイクを追加",
+                "添加虚拟麦克风",
+            )
+        }
+    }
+    pub fn original_to_cable(self) -> &'static str {
+        if cfg!(windows) {
+            self.t(
+                "VB-CABLE로 원래 목소리 전달",
+                "Original microphone to VB-CABLE",
+                "元の音声を VB-CABLE へ送信",
+                "原声传至 VB-CABLE",
+            )
+        } else {
+            self.t(
+                "가상 마이크로 원래 목소리 전달",
+                "Original voice to the virtual microphone",
+                "元の音声を仮想マイクへ送信",
+                "原声传至虚拟麦克风",
+            )
+        }
+    }
     pub fn text_only_audio_hint(self) -> &'static str {
+        if !cfg!(windows) {
+            return self.t(
+                "마이크 원음은 가상 마이크로 전달됩니다.",
+                "Your original voice goes to the virtual microphone.",
+                "マイクの原音を仮想マイクへ送信します。",
+                "麦克风原声传至虚拟麦克风。",
+            );
+        }
         self.t(
             "마이크 원음은 VB-CABLE로 전달됩니다.",
             "Original microphone → VB-CABLE",

@@ -1276,7 +1276,19 @@ impl Studio {
                 self.device(ui, "/outbound/mic_device", true);
                 self.filter_form(ui, false);
                 self.device(ui, "/outbound/tts_device", false);
-                hint(ui,l.t("VB-Cable을 쓰면 여기는 CABLE Input, 대화 앱의 마이크는 CABLE Output으로 선택하세요.","For VB-Cable, select CABLE Input here and CABLE Output as the microphone in your chat app.","VB-Cable はここで CABLE Input、通話アプリのマイクで CABLE Output を選択します。","使用 VB-Cable 时，此处选择 CABLE Input，通话应用的麦克风选择 CABLE Output。"));
+                hint(
+                    ui,
+                    if cfg!(windows) {
+                        l.t("VB-Cable을 쓰면 여기는 CABLE Input, 대화 앱의 마이크는 CABLE Output으로 선택하세요.","For VB-Cable, select CABLE Input here and CABLE Output as the microphone in your chat app.","VB-Cable はここで CABLE Input、通話アプリのマイクで CABLE Output を選択します。","使用 VB-Cable 时，此处选择 CABLE Input，通话应用的麦克风选择 CABLE Output。")
+                    } else {
+                        l.t(
+                            "번역 음성은 CABLE Input으로 보내고, 대화 앱의 마이크는 CABLE Output으로 선택하세요.",
+                            "Send the translated voice to CABLE Input, and select CABLE Output as the microphone in your chat app.",
+                            "翻訳音声は CABLE Input に送り、通話アプリのマイクで CABLE Output を選択します。",
+                            "将翻译语音发送到 CABLE Input，通话应用的麦克风选择 CABLE Output。",
+                        )
+                    },
+                );
                 let mut volume = self.draft.voice_volume();
                 let mut monitor = self.draft.s("/outbound/monitor_device").to_owned();
                 ui.add_enabled_ui(self.cable() == Cable::Ready, |ui| {
@@ -1290,26 +1302,32 @@ impl Studio {
                     if ui
                         .add_enabled(
                             self.installer.is_none(),
-                            Button::new(l.t(
-                                "VB-Audio 공식 설치 프로그램 실행",
-                                "Run VB-Audio installer",
-                                "VB-Audio 公式セットアップを起動",
-                                "运行 VB-Audio 官方安装程序",
-                            )),
+                            Button::new(if cfg!(windows) {
+                                l.t(
+                                    "VB-Audio 공식 설치 프로그램 실행",
+                                    "Run VB-Audio installer",
+                                    "VB-Audio 公式セットアップを起動",
+                                    "运行 VB-Audio 官方安装程序",
+                                )
+                            } else {
+                                l.add_cable()
+                            }),
                         )
                         .clicked()
                     {
                         self.install_driver(ctx);
                     }
-                    ui.hyperlink_to(
-                        l.t(
-                            "VB-Cable 설치 페이지 ↗",
-                            "Get VB-Cable ↗",
-                            "VB-Cable を入手 ↗",
-                            "获取 VB-Cable ↗",
-                        ),
-                        "https://vb-audio.com/Cable/",
-                    );
+                    if cfg!(windows) {
+                        ui.hyperlink_to(
+                            l.t(
+                                "VB-Cable 설치 페이지 ↗",
+                                "Get VB-Cable ↗",
+                                "VB-Cable を入手 ↗",
+                                "获取 VB-Cable ↗",
+                            ),
+                            "https://vb-audio.com/Cable/",
+                        );
+                    }
                 }
             }
             if self.draft.b("/inbound/enabled") {
@@ -1810,12 +1828,7 @@ impl Studio {
                 Phase::Connecting => l.t("엔진 연결 중", "Connecting", "接続中", "正在连接"),
                 Phase::Live => l.t("엔진 연결됨", "Connected", "接続済み", "已连接"),
                 Phase::Retry => l.t("재연결 중", "Reconnecting", "再接続中", "重新连接中"),
-                _ if lane.as_ref().is_some_and(|l| !l.translating) => l.t(
-                    "VB-CABLE로 원래 목소리 전달",
-                    "Original microphone to VB-CABLE",
-                    "元の音声を VB-CABLE へ送信",
-                    "原声传至 VB-CABLE",
-                ),
+                _ if lane.as_ref().is_some_and(|l| !l.translating) => l.original_to_cable(),
                 _ => l.t("음성 대기", "Listening", "音声待機中", "等待语音"),
             })
             .size(14.)
@@ -2268,14 +2281,30 @@ impl eframe::App for Studio {
                 ui.set_max_width(400.);
                 ui.heading(l.t("번역 음성", "Translated voice", "翻訳音声", "翻译语音"));
                 ui.label(cable.guidance(l));
-                ui.label(l.t(
-                    "텍스트 번역과 상대방 자막은 케이블 없이 사용할 수 있습니다.",
-                    "Text translation and incoming captions work without the cable.",
-                    "テキスト翻訳と相手の字幕はケーブルなしで使えます。",
-                    "文字翻译和对方字幕无需虚拟声卡。",
-                ));
+                ui.label(if cfg!(windows) {
+                    l.t(
+                        "텍스트 번역과 상대방 자막은 케이블 없이 사용할 수 있습니다.",
+                        "Text translation and incoming captions work without the cable.",
+                        "テキスト翻訳と相手の字幕はケーブルなしで使えます。",
+                        "文字翻译和对方字幕无需虚拟声卡。",
+                    )
+                } else {
+                    l.t(
+                        "텍스트 번역과 상대방 자막은 가상 마이크 없이 사용할 수 있습니다.",
+                        "Text translation and incoming captions work without it.",
+                        "テキスト翻訳と相手の字幕は仮想マイクなしで使えます。",
+                        "文字翻译和对方字幕无需虚拟麦克风。",
+                    )
+                });
                 ui.horizontal_wrapped(|ui| {
-                    if cable == Cable::Missing {
+                    if cable == Cable::Missing && !cfg!(windows) {
+                        if ui
+                            .add_enabled(self.installer.is_none(), Button::new(l.add_cable()))
+                            .clicked()
+                        {
+                            self.install_driver(ctx);
+                        }
+                    } else if cable == Cable::Missing {
                         ui.hyperlink_to(
                             l.t(
                                 "VB-Audio 공식 설치 페이지",

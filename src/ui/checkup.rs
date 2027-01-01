@@ -329,7 +329,7 @@ impl Studio {
         let cable = self.cable();
         if cfg.b("/outbound/enabled") || cable == Cable::Ready {
             add(
-                "VB-CABLE",
+                l.cable(),
                 if cable == Cable::Ready {
                     ready
                 } else {
@@ -591,15 +591,7 @@ impl Studio {
                     }
                     Fix::Cable if self.cable() == Cable::Missing => {
                         if ui
-                            .add_enabled(
-                                self.installer.is_none(),
-                                Button::new(l.t(
-                                    "VB-Cable 설치",
-                                    "Install VB-Cable",
-                                    "VB-Cable を導入",
-                                    "安装 VB-Cable",
-                                )),
-                            )
+                            .add_enabled(self.installer.is_none(), Button::new(l.add_cable()))
                             .clicked()
                         {
                             self.install_driver(ctx);

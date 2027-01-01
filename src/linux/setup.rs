@@ -2,8 +2,9 @@
 use super::Game;
 use anyhow::{Result, bail};
 
+/// Adds the virtual microphone to the sound server.
 pub async fn install_cable() -> Result<()> {
-    bail!("VB-CABLE is only for Windows")
+    Ok(tokio::task::spawn_blocking(crate::sound::install_cable).await??)
 }
 pub struct Changes;
 impl Changes {

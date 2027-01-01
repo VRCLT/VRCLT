@@ -423,7 +423,12 @@ impl Layout {
     }
     fn voice(&mut self, v: &View, l: Lang, page: usize) {
         if v.cable != crate::setup::Cable::Ready {
-            self.label(r(27, 112, 663, 59), "VB-Audio Cable", 35, true, TEXT);
+            let name = if cfg!(windows) {
+                "VB-Audio Cable"
+            } else {
+                l.cable()
+            };
+            self.label(r(27, 112, 663, 59), name, 35, true, TEXT);
             self.label(r(27, 182, 663, 59), v.cable.guidance(l), 23, false, TEXT);
             return;
         }

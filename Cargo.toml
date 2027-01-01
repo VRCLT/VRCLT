@@ -41,6 +41,7 @@ zip = { version = "4", default-features = false, features = ["deflate"] }
 eframe = { version = "0.31.1", default-features = false, features = ["wayland", "x11"] }
 flate2 = "1"
 libc = "0.2"
+libpulse-binding = "2.30"
 tar = { version = "0.4", default-features = false }
 
 [build-dependencies]

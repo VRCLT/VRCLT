@@ -54,6 +54,12 @@ impl Cable {
     }
     pub fn guidance(self, l: crate::labels::Lang) -> &'static str {
         match self {
+            Self::Missing if !cfg!(windows) => l.t(
+                "음성 모드를 사용하려면 가상 마이크를 추가하세요.",
+                "Add the virtual microphone to use voice mode.",
+                "音声モードを使うには仮想マイクを追加してください。",
+                "请添加虚拟麦克风以使用语音模式。",
+            ),
             Self::Missing => l.t(
                 "음성 모드를 사용하려면 VB-Audio Cable을 설치하세요.",
                 "Install VB-Audio Cable to use voice mode.",
