@@ -1,6 +1,6 @@
+use super::picture;
 use crate::captions::{Row, TextRenderer};
 use crate::platform::{overlay_work_area, wide};
-use eframe::egui::Color32;
 use eframe::egui::{Rect, pos2, vec2};
 use std::{mem, ptr};
 use windows_sys::Win32::{
@@ -263,32 +263,18 @@ fn paint(
             return false;
         }
         let previous = SelectObject(dc, bitmap);
-        let background =
-            Color32::from_rgba_unmultiplied(12, 14, 18, if editing { 190 } else { 160 });
-        let mut image = vec![background; w as usize * h as usize];
-        renderer.draw(rows, w as usize, h as usize, font_size as f32, &mut image);
+        let image = picture(
+            renderer,
+            rows,
+            w as usize,
+            h as usize,
+            font_size as f32,
+            scale,
+            editing,
+        );
         let pixels = std::slice::from_raw_parts_mut(bits.cast::<u8>(), image.len() * 4);
-        let radius = (8. * scale).max(2.);
-        for (i, (px, color)) in pixels.chunks_exact_mut(4).zip(image).enumerate() {
-            let x = (i % w as usize) as i32;
-            let y = (i / w as usize) as i32;
-            let dx = x.min(w - 1 - x) as f32 + 0.5;
-            let dy = y.min(h - 1 - y) as f32 + 0.5;
-            let corner = (radius - dx).max(0.).hypot((radius - dy).max(0.));
-            let from_corner = ((w - 1 - x) + (h - 1 - y)) as f32 / scale;
-            if corner > radius {
-                px.fill(0);
-            } else if editing
-                && (dx < 2.
-                    || dy < 2.
-                    || corner > radius - 2.
-                    || (10.0..=12.).contains(&from_corner)
-                    || (16.0..=18.).contains(&from_corner))
-            {
-                px.copy_from_slice(&[248, 204, 152, 255]);
-            } else {
-                px.copy_from_slice(&[color.b(), color.g(), color.r(), color.a()]);
-            }
+        for (px, color) in pixels.chunks_exact_mut(4).zip(image) {
+            px.copy_from_slice(&[color.b(), color.g(), color.r(), color.a()]);
         }
         let size = SIZE { cx: w, cy: h };
         let blend = BLENDFUNCTION {

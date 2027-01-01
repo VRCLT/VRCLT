@@ -33,12 +33,53 @@ pub fn wake_console(ctx: &Context) {
 pub fn console_size() -> [f32; 2] {
     [980., 828.]
 }
-/// The window manager places windows here, so a common screen size is enough.
-pub fn primary_work_area() -> Rect {
-    Rect::from_min_size(Pos2::ZERO, vec2(1280., 736.))
+/// The screens in points, the main one first, and the pixels of one point.
+fn screens() -> Option<(Vec<Rect>, f32)> {
+    use x11rb::{connection::Connection, protocol::randr::ConnectionExt};
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots[screen].root;
+    let scale = scale(&conn);
+    let mut monitors = conn
+        .randr_get_monitors(root, true)
+        .ok()?
+        .reply()
+        .ok()?
+        .monitors;
+    monitors.sort_by_key(|monitor| !monitor.primary);
+    let areas: Vec<_> = monitors
+        .iter()
+        .map(|m| {
+            Rect::from_min_size(
+                Pos2::new(m.x.into(), m.y.into()) / scale,
+                vec2(m.width.into(), m.height.into()) / scale,
+            )
+        })
+        .filter(Rect::is_positive)
+        .collect();
+    (!areas.is_empty()).then_some((areas, scale))
 }
-pub fn overlay_work_area(_center: Pos2) -> (Rect, f32) {
-    (primary_work_area(), 1.)
+/// How much larger than usual the desktop asks programs to draw.
+pub fn scale(conn: &impl x11rb::connection::Connection) -> f32 {
+    x11rb::resource_manager::new_from_default(conn)
+        .ok()
+        .and_then(|settings| settings.get_value::<f32>("Xft.dpi", "").ok()?)
+        .map_or(1., |dpi| (dpi / 96.).clamp(0.5, 4.))
+}
+pub fn primary_work_area() -> Rect {
+    screens().map_or_else(
+        || Rect::from_min_size(Pos2::ZERO, vec2(1280., 736.)),
+        |(areas, _)| areas[0],
+    )
+}
+/// The screen that holds this point, or the main one.
+pub fn overlay_work_area(center: Pos2) -> (Rect, f32) {
+    screens().map_or_else(
+        || (primary_work_area(), 1.),
+        |(areas, scale)| {
+            let area = areas.iter().find(|area| area.contains(center));
+            (*area.unwrap_or(&areas[0]), scale)
+        },
+    )
 }
 
 /// Held for as long as this process is the only one of its name.

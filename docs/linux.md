@@ -16,7 +16,9 @@ cargo build --release --locked
 | --- | --- |
 | Console, settings, captions in the console | Builds and opens |
 | Microphone, game sound, playback, virtual microphone | Works on PipeWire and PulseAudio with virtual devices (`src/linux/sound.rs`) |
-| Caption window on the desktop, hotkeys, tray | Not yet |
+| Caption window on the desktop | Works on X11 and on KDE with Wayland, above a full-screen window (`src/linux/subtitle_window.rs`) |
+| Hotkeys | Work on X11; on Wayland see below (`src/linux/hotkeys.rs`) |
+| Tray icon | Not yet |
 | VRChat settings inside Proton | Not yet |
 | SteamVR panels | Written, never run (`src/linux/textures.rs`) |
 | Reading text in the headset | Not yet |
@@ -37,6 +39,23 @@ The sound tests play tones, so they only run when asked for, with `pulseaudio-ut
 
 ```sh
 cargo test --release --locked linux::tests -- --ignored --test-threads=1
+```
+
+## Hotkeys on Wayland
+
+A Wayland desktop does not tell a program about keys pressed in other windows. VRCLT hears
+its hotkeys while an X11 window has the focus, which includes a game under Proton. For all
+other windows it asks the desktop through the GlobalShortcuts portal, and the desktop may
+open a window to confirm the keys. The keys can then be changed in the desktop's settings.
+Only the request was tested with KDE Plasma 5.27, not pressing a key after confirming it.
+
+The caption window needs XWayland, which the common desktops include.
+
+The tests of both use the display in `DISPLAY` and need `xdotool`:
+
+```sh
+cargo test --release --locked clicks_pass -- --ignored
+cargo test --release --locked keys_are_heard -- --ignored
 ```
 
 ## Files

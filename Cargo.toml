@@ -43,6 +43,8 @@ flate2 = "1"
 libc = "0.2"
 libpulse-binding = "2.30"
 tar = { version = "0.4", default-features = false }
+x11rb = { version = "0.13", features = ["randr", "resource_manager", "shape"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [build-dependencies]
 winresource = "0.1"

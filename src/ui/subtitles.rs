@@ -177,6 +177,41 @@ impl PartialEq for Preferences {
     }
 }
 
+/// The caption window as it appears: rounded, with a frame while its place is chosen.
+fn picture(
+    renderer: &captions::TextRenderer,
+    rows: &[Row],
+    w: usize,
+    h: usize,
+    font: f32,
+    scale: f32,
+    editing: bool,
+) -> Vec<Color32> {
+    let background = Color32::from_rgba_unmultiplied(12, 14, 18, if editing { 190 } else { 160 });
+    let mut image = vec![background; w * h];
+    renderer.draw(rows, w, h, font, &mut image);
+    let radius = (8. * scale).max(2.);
+    for (i, color) in image.iter_mut().enumerate() {
+        let (x, y) = (i % w, i / w);
+        let dx = x.min(w - 1 - x) as f32 + 0.5;
+        let dy = y.min(h - 1 - y) as f32 + 0.5;
+        let corner = (radius - dx).max(0.).hypot((radius - dy).max(0.));
+        let from_corner = ((w - 1 - x) + (h - 1 - y)) as f32 / scale;
+        if corner > radius {
+            *color = Color32::TRANSPARENT;
+        } else if editing
+            && (dx < 2.
+                || dy < 2.
+                || corner > radius - 2.
+                || (10.0..=12.).contains(&from_corner)
+                || (16.0..=18.).contains(&from_corner))
+        {
+            *color = Color32::from_rgb(152, 204, 248);
+        }
+    }
+    image
+}
+
 impl DesktopOverlay {
     pub fn load(path: &Path) -> Self {
         let path = path.with_file_name("desktop_subtitle_overlay.json");
