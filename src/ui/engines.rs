@@ -268,15 +268,31 @@ impl Studio {
                 });
             });
             if self.cfg.is_local(false) {
-                hint(
-                    ui,
-                    l.t(
-                        "내 PC 엔진은 내 말을 글로만 보냅니다. 번역 음성은 온라인 엔진에서 쓸 수 있습니다.",
-                        "The engine on this PC sends your words as text only. A translated voice needs an online engine.",
-                        "この PC のエンジンは自分の言葉を文字だけで送ります。翻訳音声はオンラインエンジンで使えます。",
-                        "本机引擎只以文字发送你的话。翻译语音需要在线引擎。",
-                    ),
-                );
+                let target = self.cfg.s(Config::target_path(false));
+                if let Some(voice) = local::voice::voice_for(target) {
+                    let label = l.t("번역 음성", "Translated voice", "翻訳音声", "翻译语音");
+                    hint(ui, &format!("{label}: {} (Windows)", voice.name));
+                } else if self.devices_ready {
+                    hint(ui, l.no_local_voice());
+                    ui.horizontal(|ui| {
+                        ui.hyperlink_to(
+                            l.t(
+                                "Windows 음성 추가",
+                                "Add a Windows voice",
+                                "Windows の音声を追加",
+                                "添加 Windows 语音",
+                            ),
+                            "ms-settings:speech",
+                        );
+                        let again = l.t("다시 찾기", "Search again", "再検索", "重新查找");
+                        if ui
+                            .add_enabled(self.devices_rx.is_none(), Button::new(again))
+                            .clicked()
+                        {
+                            self.discover(ctx);
+                        }
+                    });
+                }
             }
         });
         ui.add_space(8.);

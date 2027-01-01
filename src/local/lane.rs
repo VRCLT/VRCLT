@@ -1,9 +1,9 @@
 //! A conversation direction on the local models: speech to words to translation.
-use super::{Missing, missing, model, transcribe, translate};
+use super::{Missing, missing, model, transcribe, translate, voice};
 use crate::{
     audio::rms,
     config::Config,
-    runtime::{Lane, Phase},
+    runtime::{Lane, Phase, same_words},
 };
 use std::{
     sync::Arc,
@@ -62,7 +62,28 @@ fn nothing_said(words: &str) -> bool {
         .all(|c| c == '嗯' || c.is_whitespace() || "。，、！？….,!?".contains(c))
 }
 
-pub async fn supervise(cfg: Config, lane: Arc<Lane>) {
+/// Whether the words are already in the target language, as far as their script tells:
+/// Korean and Japanese have their own. Asked to translate those, a model rewords them.
+fn already_in(words: &str, code: &str) -> bool {
+    let (mut letters, mut hangul, mut kana, mut han) = (0, 0, 0, 0);
+    for c in words.chars().filter(|c| c.is_alphabetic()) {
+        letters += 1;
+        match c {
+            '가'..='힣' | 'ㄱ'..='ㆎ' => hangul += 1,
+            'ぁ'..='ヿ' => kana += 1,
+            '一'..='鿿' | '々' => han += 1,
+            _ => {}
+        }
+    }
+    match code {
+        // A Korean syllable is worth two or three Latin letters, as in "VRChat 들어와".
+        "ko" => hangul > 0 && kana == 0 && hangul * 3 >= letters,
+        "ja" => kana > 0 && hangul == 0 && (kana + han) * 3 >= letters,
+        _ => false,
+    }
+}
+
+pub async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
     if let Some(gap) = missing(&cfg, true) {
         *lane.issue.lock() = match gap {
             Missing::Model(id) => {
@@ -86,7 +107,7 @@ pub async fn supervise(cfg: Config, lane: Arc<Lane>) {
     let (tx, rx) = mpsc::channel(6);
     tokio::select! {
         () = listen(&lane, pause, tx) => {}
-        () = answer(&cfg, &lane, rx) => {}
+        () = answer(&cfg, &lane, rx, speak) => {}
     }
 }
 
@@ -104,8 +125,10 @@ async fn listen(lane: &Lane, pause: Duration, tx: mpsc::Sender<Vec<u8>>) {
     }
 }
 
-async fn answer(cfg: &Config, lane: &Lane, mut speech: mpsc::Receiver<Vec<u8>>) {
+async fn answer(cfg: &Config, lane: &Lane, mut speech: mpsc::Receiver<Vec<u8>>, speak: bool) {
     let target = cfg.s(Config::target_path(lane.inbound)).to_owned();
+    let voice = speak.then(|| voice::voice_for(&target)).flatten();
+    let echo = !lane.inbound && cfg.b("/outbound/echo_target_language");
     // Load the models before the first words instead of after them.
     lane.phase(Phase::Connecting);
     let silence = vec![0; SECOND / 2];
@@ -133,8 +156,22 @@ async fn answer(cfg: &Config, lane: &Lane, mut speech: mpsc::Receiver<Vec<u8>>) 
             }
             lane.fragment(true, &words, "");
             lane.publish_partial();
-            let translated = translate(cfg, &words, &target).await?;
+            let translated = if already_in(&words, &target) {
+                words.clone()
+            } else {
+                translate(cfg, &words, &target).await?
+            };
             lane.fragment(false, &translated, "");
+            // The words should be readable while the voice is still being made.
+            lane.finish();
+            if let Some(voice) = &voice
+                && (echo || !same_words(&words, &translated))
+            {
+                let voice = voice.clone();
+                let pcm =
+                    tokio::task::spawn_blocking(move || voice::synthesize(&voice, &translated));
+                lane.play(&pcm.await??);
+            }
             anyhow::Ok(())
         }
         .await;
@@ -166,6 +203,27 @@ mod tests {
     }
 
     #[test]
+    fn words_in_the_target_language_are_left_alone() {
+        for (words, code) in [
+            ("VRChat 들어와.", "ko"),
+            ("ㅋㅋㅋ", "ko"),
+            ("今日は楽しかった。", "ja"),
+        ] {
+            assert!(already_in(words, code), "{words}");
+        }
+        for (words, code) in [
+            ("今日は楽しかった。", "ko"),
+            ("안녕은 こんにちは예요", "ja"),
+            ("今天很开心。", "ja"),
+            ("Hello 안녕", "ko"),
+            ("Hello", "en"),
+            ("...", "ko"),
+        ] {
+            assert!(!already_in(words, code), "{words}");
+        }
+    }
+
+    #[test]
     fn near_silence_never_reaches_the_recogniser() {
         let mut segment = Segment::default();
         assert_eq!(segment.take(&tone(0, SECOND), true), None);
@@ -174,6 +232,50 @@ mod tests {
         let mut quiet = tone(5, SECOND);
         quiet[SECOND / 2..SECOND * 6 / 10].copy_from_slice(&tone(100, SECOND / 10));
         assert_eq!(segment.take(&quiet, true), Some(quiet));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires VRCLT_MODELS with the downloaded models, and Korean and English Windows voices"]
+    async fn my_words_come_back_spoken_and_korean_stays_korean() {
+        voice::publish(
+            tokio::task::spawn_blocking(|| crate::audio::devices().unwrap().voices)
+                .await
+                .unwrap(),
+        );
+        let heami = voice::voice_for("ko").unwrap();
+        let speech = tokio::task::spawn_blocking(move || {
+            voice::synthesize(&heami, "오늘 처음 왔어요. 만나서 반갑습니다.").unwrap()
+        });
+        // 24 kHz to the 16 kHz the recogniser hears.
+        let speech: Vec<u8> = speech
+            .await
+            .unwrap()
+            .chunks_exact(6)
+            .flat_map(|b| {
+                let s = |i: usize| i32::from(i16::from_le_bytes([b[i], b[i + 1]]));
+                let second = ((s(2) + s(4)) / 2) as i16;
+                [s(0) as i16, second].map(i16::to_le_bytes).concat()
+            })
+            .collect();
+        for target in ["en", "ko"] {
+            let mut cfg = Config::default();
+            cfg.data["local"]["folder"] = std::env::var("VRCLT_MODELS").unwrap().into();
+            cfg.data["outbound"]["target_language"] = target.into();
+            let lane = Lane::new(false, 16_000, true, Default::default(), None);
+            let (tx, rx) = mpsc::channel(1);
+            tx.send(speech.clone()).await.unwrap();
+            drop(tx);
+            answer(&cfg, &lane, rx, true).await;
+            assert_eq!(*lane.issue.lock(), "");
+            let said = lane.captions.lock().history[0].caption.clone();
+            let played = lane.tts.drain().len();
+            println!(
+                "{target}: {said:?}, {:.1} s of voice",
+                played as f32 / 48_000.
+            );
+            assert_eq!(said.original().is_empty(), target == "ko");
+            assert_eq!(played == 0, target == "ko");
+        }
     }
 
     /// Prints what noises leave behind after the real gate and voice filter.

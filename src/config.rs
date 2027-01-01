@@ -235,9 +235,15 @@ impl Config {
         }
         self.data["inbound"]["provider"] = incoming.into();
     }
-    /// My words go out as text only: chosen, or because the local engine has no voice.
+    /// My words go out as text only: chosen, or because Windows has no
+    /// voice in that language for the local engine.
     pub fn text_only(&self) -> bool {
-        self.b("/outbound/text_only") || self.is_local(false)
+        self.b("/outbound/text_only") || self.lacks_voice()
+    }
+    /// The local engine translates my words into a language no Windows voice speaks.
+    pub fn lacks_voice(&self) -> bool {
+        self.is_local(false)
+            && crate::local::voice::voice_for(self.s(Self::target_path(false))).is_none()
     }
     /// Where the local models are kept.
     pub fn models_dir(&self) -> PathBuf {

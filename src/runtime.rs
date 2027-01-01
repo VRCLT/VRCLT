@@ -20,6 +20,10 @@ use tokio::{
     task::JoinHandle,
 };
 
+/// Translated voice that waits to be played: 30 seconds at 24 kHz. Engines deliver a
+/// long sentence faster than it is spoken, and what does not fit loses its beginning.
+const VOICE_BACKLOG: usize = 24000 * 2 * 30;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
     Opening,
@@ -35,6 +39,25 @@ pub struct Caption {
     pub source: String,
     pub text: String,
     pub speaker: String,
+}
+/// Whether two texts say the same apart from punctuation, spaces and case.
+pub fn same_words(a: &str, b: &str) -> bool {
+    fn letters(s: &str) -> impl Iterator<Item = char> + '_ {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+    }
+    letters(a).eq(letters(b))
+}
+impl Caption {
+    /// What was said, unless the translation already says the same.
+    pub fn original(&self) -> &str {
+        if same_words(&self.source, &self.text) {
+            ""
+        } else {
+            self.source.trim()
+        }
+    }
 }
 #[derive(Clone)]
 pub struct PendingCaption {
@@ -225,7 +248,8 @@ impl Transcript {
                 && !chat.streaming
                 && !c.text.is_empty()
             {
-                chat.tx.send_replace((c.source.clone(), c.text.clone()));
+                chat.tx
+                    .send_replace((c.original().to_owned(), c.text.clone()));
             }
             self.history.push_back(FinalCaption {
                 started: turn.started,
@@ -280,11 +304,7 @@ impl Transcript {
                 if next.saturating_duration_since(at) > Duration::from_secs(15) {
                     break;
                 }
-                let src = if chat.show_source {
-                    c.source.trim()
-                } else {
-                    ""
-                };
+                let src = if chat.show_source { c.original() } else { "" };
                 let dst = c.text.trim();
                 size += src.chars().count()
                     + dst.chars().count()
@@ -362,7 +382,7 @@ impl Lane {
             level: AtomicU32::new(0),
             wake: Notify::new(),
             input: AudioQueue::new(rate * 2 * 6),
-            tts: Arc::new(AudioQueue::new(24000 * 2 * 8)),
+            tts: Arc::new(AudioQueue::new(VOICE_BACKLOG)),
             monitor: Mutex::default(),
             voice_volume: AtomicU32::new(100),
             last_voice: Mutex::default(),
@@ -698,7 +718,7 @@ impl Route {
             && !cfg.text_only()
             && cfg.b("/outbound/voice_output")
             && !name.is_empty();
-        let queue = enabled.then(|| Arc::new(AudioQueue::new(24000 * 2 * 8)));
+        let queue = enabled.then(|| Arc::new(AudioQueue::new(VOICE_BACKLOG)));
         self.lane.replace_monitor(queue.clone());
         self.workers.retain(|worker| !worker.is_finished());
         if let Some(q) = queue {

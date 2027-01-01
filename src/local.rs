@@ -2,6 +2,7 @@
 //! and the translation and speech recognition built on it.
 mod lane;
 mod store;
+pub mod voice;
 pub use lane::supervise;
 pub use store::{MODELS, Model, Role, cancel, download, model, progress, translators};
 

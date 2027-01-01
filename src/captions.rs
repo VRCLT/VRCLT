@@ -92,7 +92,7 @@ impl Row {
         Self {
             label,
             original: if source && !c.text.trim().is_empty() {
-                shorten(&c.source)
+                shorten(c.original())
             } else {
                 String::new()
             },
@@ -514,6 +514,12 @@ mod tests {
         assert_eq!(
             Row::new(&c, Lang::Ko, false, false, false).inline(24.).text,
             "안녕"
+        );
+        // Words that needed no translation appear once.
+        c.text = "Hello!".into();
+        assert_eq!(
+            Row::new(&c, Lang::Ko, true, false, false).inline(24.).text,
+            "Hello!"
         );
         c.text.clear();
         assert_eq!(

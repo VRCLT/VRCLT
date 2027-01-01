@@ -46,6 +46,14 @@ impl Lang {
     pub fn monitor_off(self) -> &'static str {
         self.t("끄기", "Off", "オフ", "关闭")
     }
+    pub fn no_local_voice(self) -> &'static str {
+        self.t(
+            "Windows에 이 언어의 음성이 없어 글로만 보냅니다. 음성을 추가한 뒤 다시 찾아 주세요.",
+            "Windows has no voice for this language, so your words go out as text only. Add one, then search again.",
+            "Windows にこの言語の音声がないため、文字だけで送ります。音声を追加してから、もう一度検索してください。",
+            "Windows 中没有该语言的语音，因此只发送文字。请添加语音后重新查找。",
+        )
+    }
     pub fn text_only_audio_hint(self) -> &'static str {
         self.t(
             "마이크 원음은 VB-CABLE로 전달됩니다.",

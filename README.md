@@ -74,7 +74,7 @@ Turn on **Screen translation** in the console, on the wrist menu or on the Steam
 
 ## Models on this PC
 
-**Engines** lists the models with their sizes. Hy-MT3 and PLaMo 3 Translate translate, Qwen3-ASR recognizes speech, and llama.cpp runs them on the CPU unless you choose the graphics card. The engine on this PC sends your words as text only. PLaMo is free for personal and non-commercial use and asks you to accept its terms first. **Own server** takes any OpenAI-compatible address.
+**Engines** lists the models with their sizes. Hy-MT3 and PLaMo 3 Translate translate, Qwen3-ASR recognizes speech, and llama.cpp runs them on the CPU unless you choose the graphics card. The engine on this PC speaks your translation with a voice installed in Windows; without one for that language it sends text only. Add voices under Windows **Settings → Time & language → Speech**. PLaMo is free for personal and non-commercial use and asks you to accept its terms first. **Own server** takes any OpenAI-compatible address.
 
 ## Audio options
 

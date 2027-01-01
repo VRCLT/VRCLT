@@ -157,6 +157,8 @@ pub struct Environment {
     pub game_mics: [Option<String>; 2],
     pub osc: Option<bool>,
     pub driver: bool,
+    /// Windows voices for the engine on this PC.
+    pub voices: Vec<crate::local::voice::Voice>,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cable {
@@ -311,6 +313,7 @@ impl Environment {
             driver: RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
                 .open_subkey(r"SYSTEM\CurrentControlSet\Services\VBAudioVACMME")
                 .is_ok(),
+            voices: Vec::new(),
         }
     }
     pub fn cable_in(&self) -> Option<&str> {

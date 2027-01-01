@@ -331,7 +331,7 @@ pub fn key_rejected(detail: &str) -> bool {
 }
 pub async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
     if cfg.is_local(lane.inbound) {
-        return crate::local::supervise(cfg, lane).await;
+        return crate::local::supervise(cfg, lane, speak).await;
     }
     let p = cfg.engine(lane.inbound);
     let key = cfg.key(p);

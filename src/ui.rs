@@ -188,6 +188,10 @@ impl Studio {
             }
         } else {
             self.change_lane(0, "/outbound/text_only", text.into(), ctx);
+            if !text && self.cfg.lacks_voice() {
+                // Shows how to add a voice.
+                self.open_engines();
+            }
         }
     }
     fn setup_page(&mut self, n: usize) {
@@ -1760,6 +1764,9 @@ impl Studio {
             self.change_monitor(monitor);
             if self.cable() == Cable::Ready && self.cfg.text_only() {
                 hint(ui, l.text_only_audio_hint());
+                if self.cfg.lacks_voice() {
+                    hint(ui, l.no_local_voice());
+                }
             }
         }
     }
@@ -2153,8 +2160,10 @@ impl eframe::App for Studio {
                     .passthrough_output(self.cfg.s("/outbound/tts_device"))
                     .map(str::to_owned);
                 let mut mic_changed = false;
+                let lacked_voice = self.cfg.lacks_voice();
                 match devices {
                     Ok(snapshot) => {
+                        crate::local::voice::publish(snapshot.voices.clone());
                         self.devices = snapshot;
                         self.devices_ready = true;
                         if self
@@ -2181,6 +2190,7 @@ impl eframe::App for Studio {
                 self.devices_rx = None;
                 if self.running
                     && (mic_changed
+                        || lacked_voice != self.cfg.lacks_voice()
                         || previous_output.as_deref()
                             != self
                                 .devices

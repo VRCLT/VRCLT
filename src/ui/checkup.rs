@@ -359,7 +359,7 @@ impl Studio {
                 Fix::Mic,
             );
             if cable == Cable::Ready {
-                let original = !cfg.translation_active(false) || cfg.b("/outbound/text_only");
+                let original = !cfg.translation_active(false) || cfg.text_only();
                 let saved = cfg.s("/outbound/tts_device");
                 let out = if original {
                     env.passthrough_output(saved).unwrap_or_default()

@@ -20,9 +20,9 @@ mod source_gate;
 mod speech;
 pub mod voice_sample;
 
-struct ComApartment;
+pub(crate) struct ComApartment;
 impl ComApartment {
-    fn open() -> Result<Self> {
+    pub(crate) fn open() -> Result<Self> {
         initialize_mta().ok()?;
         Ok(Self)
     }
@@ -95,7 +95,7 @@ fn vb_cable_endpoint(device: &Device, name: &str) -> bool {
             .is_ok_and(|interface| crate::setup::vb_cable_name(&interface))
 }
 pub fn devices() -> Result<crate::setup::Environment> {
-    let _com = ComApartment::open()?;
+    let com = ComApartment::open()?;
     let e = DeviceEnumerator::new()?;
     let names = |dir| -> Result<(Vec<String>, Vec<String>)> {
         let mut names = Vec::new();
@@ -121,14 +121,16 @@ pub fn devices() -> Result<crate::setup::Environment> {
     };
     let (inputs, cable_mics) = names(Direction::Capture)?;
     let (outputs, cable_speakers) = names(Direction::Render)?;
-    Ok(crate::setup::Environment::read(
+    let mut found = crate::setup::Environment::read(
         inputs,
         outputs,
         cable_mics,
         cable_speakers,
         default_name(Direction::Capture),
         default_name(Direction::Render),
-    ))
+    );
+    found.voices = crate::local::voice::installed(&com);
+    Ok(found)
 }
 fn device(dir: Direction, want: &str) -> Result<Device> {
     let e = DeviceEnumerator::new()?;
