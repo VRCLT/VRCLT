@@ -309,8 +309,8 @@ fn look(
         let mut s = [0f32; 4];
         let to_head = unsafe {
             let [a, b, c, d] = &mut s;
-            sys.GetProjectionRaw.unwrap()(i as i32, a, b, c, d);
-            sys.GetEyeToHeadTransform.unwrap()(i as i32)
+            sys.GetProjectionRaw.unwrap()(i as vr::EVREye, a, b, c, d);
+            sys.GetEyeToHeadTransform.unwrap()(i as vr::EVREye)
         };
         ensure!(s[1] > s[0] && s[3] > s[2], "Unexpected headset projection");
         // OpenVR calls the upper edge "bottom": its slopes grow upwards.

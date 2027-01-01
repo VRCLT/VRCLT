@@ -8,6 +8,7 @@ mod sight;
 mod space;
 #[cfg(test)]
 mod tests;
+#[cfg_attr(not(windows), path = "linux/textures.rs")]
 mod textures;
 mod wrist;
 use crate::{
@@ -247,7 +248,7 @@ unsafe fn table<'a, T>(_: &'a Session, version: &[u8]) -> Result<&'a T> {
     ensure!(err == 0 && ptr != 0, "OpenVR interface error {err}");
     Ok(unsafe { &*(ptr as *const T) })
 }
-fn check(n: i32) -> Result<()> {
+fn check(n: vr::EVROverlayError) -> Result<()> {
     ensure!(n == 0, "overlay error {n}");
     Ok(())
 }
@@ -278,7 +279,7 @@ fn register_manifest(
     let manifest = serde_json::to_vec(&serde_json::json!({
         "source": "builtin", "applications": [{
             "app_key": app_key.to_str()?, "launch_type": "binary",
-            "binary_path_windows": exe, "arguments": "run --steamvr-startup",
+            (if cfg!(windows) { "binary_path_windows" } else { "binary_path_linux" }): exe, "arguments": "run --steamvr-startup",
             "is_dashboard_overlay": true,
             "strings": {"en_us": {"name": "VRCLT", "description": "Live translation"}}
         }]
@@ -518,7 +519,7 @@ fn render(
                 let mut event = vr::VREvent_t::default();
                 while ov.PollNextOverlayEvent.unwrap()(dash, &mut event, size_of_val(&event) as u32)
                 {
-                    match event.eventType as i32 {
+                    match event.eventType as vr::EVREventType {
                         vr::EVREventType_VREvent_Quit => return Ok(()),
                         vr::EVREventType_VREvent_OverlayHidden
                         | vr::EVREventType_VREvent_FocusLeave => {

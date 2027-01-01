@@ -500,6 +500,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn scripts_outside_the_bundled_fonts_use_windows_fonts() {
         let bundled = [PRETENDARD, CJK].map(|bytes| FontRef::try_from_slice(bytes).unwrap());
         let world = world_faces();

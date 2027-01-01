@@ -1,5 +1,6 @@
 //! Independent WASAPI shared-mode input for local voice recording and microphone level checks.
 use super::{ComApartment, INPUT_RATE, device, init};
+use crate::sound::{self, Direction};
 use anyhow::{Result, bail};
 use eframe::egui;
 use parking_lot::Mutex;
@@ -9,7 +10,6 @@ use std::sync::{
     mpsc,
 };
 use std::time::{Duration, Instant};
-use wasapi::Direction;
 
 const BYTES_PER_SECOND: usize = INPUT_RATE * 2;
 pub const LIMIT_SECONDS: u32 = 120;
@@ -91,7 +91,7 @@ fn read(
     capture_client(client, mode, progress, stop)
 }
 fn capture_client(
-    mut client: wasapi::AudioClient,
+    mut client: sound::AudioClient,
     mode: CaptureMode,
     progress: &Mutex<Progress>,
     stop: &AtomicBool,
@@ -174,7 +174,7 @@ mod tests {
             let recorder = std::thread::spawn(move || {
                 let _com = ComApartment::open().unwrap();
                 let input =
-                    wasapi::AudioClient::new_application_loopback_client(std::process::id(), true)
+                    sound::AudioClient::new_application_loopback_client(std::process::id(), true)
                         .unwrap();
                 capture_client(
                     input,

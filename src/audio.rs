@@ -1,3 +1,4 @@
+use crate::sound::*;
 use crate::{
     config::Config,
     platform,
@@ -13,7 +14,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use wasapi::*;
 pub mod mic_search;
 pub mod reuse;
 mod source_gate;

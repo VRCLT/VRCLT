@@ -25,17 +25,9 @@ pub fn note(text: impl AsRef<str>) {
     if cfg!(test) {
         return;
     }
-    let mut now = unsafe { std::mem::zeroed() };
-    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now) };
+    let [year, month, day, hour, minute, second, ms] = crate::platform::local_time();
     let line = format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03} {}",
-        now.wYear,
-        now.wMonth,
-        now.wDay,
-        now.wHour,
-        now.wMinute,
-        now.wSecond,
-        now.wMilliseconds,
+        "{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}.{ms:03} {}",
         text.as_ref().replace(['\r', '\n'], " ")
     );
     let _ = append(&path(), &line);

@@ -130,8 +130,7 @@ impl Config {
         if let Some(path) = env::var_os("VRCLT_CONFIG").filter(|s| !s.is_empty()) {
             return path.into();
         }
-        PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_else(|| ".".into()))
-            .join("vrclt/config.yaml")
+        crate::platform::config_dir().join("config.yaml")
     }
     pub fn save(&self, path: &Path) -> Result<()> {
         let dir = path
@@ -248,8 +247,7 @@ impl Config {
     /// Where the local models are kept.
     pub fn models_dir(&self) -> PathBuf {
         match self.s("/local/folder") {
-            "" => PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_else(|| ".".into()))
-                .join("vrclt/models"),
+            "" => crate::platform::data_dir().join("models"),
             folder => folder.into(),
         }
     }

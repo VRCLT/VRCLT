@@ -2,19 +2,24 @@
 mod audio;
 mod captions;
 mod config;
+#[cfg_attr(not(windows), path = "linux/hotkeys.rs")]
 mod hotkeys;
 mod journal;
 mod labels;
 mod local;
 mod osc;
+#[cfg_attr(not(windows), path = "linux/platform.rs")]
 mod platform;
 mod provider;
 mod runtime;
 mod setup;
 mod sight;
+mod sound;
 mod theme;
+#[cfg_attr(not(windows), path = "linux/tray.rs")]
 mod tray;
 mod ui;
+#[cfg_attr(not(windows), path = "linux/update.rs")]
 mod update;
 mod voices;
 mod vr;

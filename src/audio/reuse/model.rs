@@ -1,5 +1,8 @@
 use super::assets;
 use anyhow::{Context, Result, anyhow, ensure};
+#[cfg(not(windows))]
+use libloading::Library;
+#[cfg(windows)]
 use libloading::os::windows::{
     LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, Library,
 };
@@ -49,8 +52,11 @@ impl Model {
                 .context("Invalid model path")?,
         )?;
         unsafe {
+            #[cfg(not(windows))]
+            let library = Library::new(dir.join(assets::LIBRARY))?;
+            #[cfg(windows)]
             let library = Library::load_with_flags(
-                dir.join("audiocpp.dll"),
+                dir.join(assets::LIBRARY),
                 LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
             )?;
             macro_rules! sym {

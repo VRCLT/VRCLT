@@ -1,3 +1,4 @@
+#[cfg_attr(not(windows), path = "../linux/subtitle_window.rs")]
 mod window;
 use crate::{
     captions::{self, Row},

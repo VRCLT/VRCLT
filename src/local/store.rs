@@ -56,7 +56,25 @@ macro_rules! hugging_face {
         )
     };
 }
-const ARCHIVE: &str = "runtime/llama-b13800-bin-win-vulkan-x64.zip";
+#[cfg(windows)]
+macro_rules! archive {
+    () => {
+        "llama-b13800-bin-win-vulkan-x64.zip"
+    };
+}
+#[cfg(not(windows))]
+macro_rules! archive {
+    () => {
+        "llama-b13800-bin-ubuntu-vulkan-x64.tar.gz"
+    };
+}
+const ARCHIVE: &str = concat!("runtime/", archive!());
+/// The program in it that answers requests.
+pub const SERVER: &str = if cfg!(windows) {
+    "llama-server.exe"
+} else {
+    "llama-server"
+};
 const RUNTIME: &str = "runtime/llama-b13800";
 pub const PLAMO_TERMS: &str = "https://plamo.preferredai.jp/info/plamo-community-license-en";
 
@@ -66,12 +84,23 @@ pub static MODELS: &[Model] = &[
         name: "llama.cpp",
         role: Role::Runtime,
         terms: None,
-        files: &[file!(
-            "runtime/llama-b13800-bin-win-vulkan-x64.zip",
-            31_226_267,
-            "cecb2f90529c985f5b77e02c87a3a676648b4389340748d8db9008f9fba46b12",
-            "https://github.com/ggml-org/llama.cpp/releases/download/b13800/llama-b13800-bin-win-vulkan-x64.zip"
-        )],
+        files: &[File {
+            path: ARCHIVE,
+            size: if cfg!(windows) {
+                31_226_267
+            } else {
+                33_063_504
+            },
+            sha256: if cfg!(windows) {
+                "cecb2f90529c985f5b77e02c87a3a676648b4389340748d8db9008f9fba46b12"
+            } else {
+                "2833d67e7b3ab068c9188d0713b8882784367c6ac7e8c2a515598755a0abdc35"
+            },
+            url: concat!(
+                "https://github.com/ggml-org/llama.cpp/releases/download/b13800/",
+                archive!()
+            ),
+        }],
     },
     Model {
         id: "pp-ocr",
@@ -251,7 +280,7 @@ impl Model {
     /// tells a finished file from a missing one.
     pub fn installed(&self, folder: &Path) -> bool {
         if self.role == Role::Runtime {
-            return self.directory(folder).join("llama-server.exe").is_file();
+            return self.directory(folder).join(SERVER).is_file();
         }
         self.files
             .iter()
@@ -439,22 +468,31 @@ async fn fetch_file(
     .await?
 }
 
-/// Unpacks next to the final folder and moves it into place when complete.
-fn unpack(folder: &Path) -> Result<()> {
-    let target = folder.join(RUNTIME);
-    let stage = tempfile::tempdir_in(folder.join("runtime"))?;
-    let mut zip = zip::ZipArchive::new(fs::File::open(folder.join(ARCHIVE))?)?;
+#[cfg(windows)]
+fn unpack_into(folder: &Path, archive: &Path) -> Result<()> {
+    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)?;
     for i in 0..zip.len() {
         let mut item = zip.by_index(i)?;
         let name = item.enclosed_name().context("Invalid archive path")?;
         if item.is_dir() {
             continue;
         }
-        let path = stage.path().join(name.file_name().context("Invalid name")?);
+        let path = folder.join(name.file_name().context("Invalid name")?);
         std::io::copy(&mut item, &mut fs::File::create(path)?)?;
     }
+    Ok(())
+}
+#[cfg(not(windows))]
+fn unpack_into(folder: &Path, archive: &Path) -> Result<()> {
+    crate::platform::unpack(fs::File::open(archive)?, folder, |_| true)
+}
+/// Unpacks next to the final folder and moves it into place when complete.
+fn unpack(folder: &Path) -> Result<()> {
+    let target = folder.join(RUNTIME);
+    let stage = tempfile::tempdir_in(folder.join("runtime"))?;
+    unpack_into(stage.path(), &folder.join(ARCHIVE))?;
     ensure!(
-        stage.path().join("llama-server.exe").is_file(),
+        stage.path().join(SERVER).is_file(),
         "Missing local engine in its package"
     );
     if target.exists() {

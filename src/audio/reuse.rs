@@ -6,7 +6,6 @@ use anyhow::{Result, bail, ensure};
 use std::{
     collections::VecDeque,
     io::{BufRead, BufReader, Read, Write},
-    os::windows::process::CommandExt,
     process::{Child, Command, Stdio},
     sync::mpsc::{self, Receiver, SyncSender},
     thread,
@@ -109,9 +108,11 @@ struct Worker {
 }
 impl Worker {
     fn launch(binary: &std::path::Path) -> Result<Self> {
-        let mut child = Command::new(binary)
+        let mut command = Command::new(binary);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
+        let mut child = command
             .arg("--nemotron-worker")
-            .creation_flags(0x08000000)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

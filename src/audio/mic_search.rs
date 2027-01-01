@@ -1,4 +1,5 @@
 use super::ComApartment;
+use crate::sound::*;
 use anyhow::{Result, ensure};
 use std::{
     sync::{
@@ -9,7 +10,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use wasapi::*;
 
 pub enum Found {
     Devices(Vec<String>),

@@ -1,11 +1,27 @@
+use anyhow::{Result, ensure};
 use eframe::egui::{Context, Id, Pos2, Rect, pos2, vec2};
-use std::{collections::HashSet, iter, mem, ptr};
+use std::{
+    collections::HashSet,
+    env, iter, mem,
+    os::windows::{io::AsRawHandle, process::CommandExt},
+    path::PathBuf,
+    process::{Child, Command},
+    ptr,
+    sync::OnceLock,
+};
 use windows_sys::Win32::{
     Foundation::*,
     System::{Diagnostics::ToolHelp::*, Threading::CreateMutexW},
     UI::WindowsAndMessaging::*,
 };
 
+/// Where settings and downloads are kept. Windows uses one folder for both.
+pub fn config_dir() -> PathBuf {
+    PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_else(|| ".".into())).join("vrclt")
+}
+pub fn data_dir() -> PathBuf {
+    config_dir()
+}
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(iter::once(0)).collect()
 }
@@ -167,4 +183,54 @@ pub fn locale() -> String {
         .next()
         .unwrap_or("en")
         .into()
+}
+/// Year, month, day, hour, minute, second and millisecond on the wall clock.
+pub fn local_time() -> [u32; 7] {
+    let now = unsafe {
+        let mut now = mem::zeroed();
+        windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now);
+        now
+    };
+    [
+        now.wYear,
+        now.wMonth,
+        now.wDay,
+        now.wHour,
+        now.wMinute,
+        now.wSecond,
+        now.wMilliseconds,
+    ]
+    .map(u32::from)
+}
+/// Starts a helper without a window and below normal priority, so the game comes
+/// first, that ends with this process, however it ends.
+pub fn spawn_background(mut command: Command) -> Result<Child> {
+    let mut child = command.creation_flags(0x0800_0000 | 0x0000_4000).spawn()?;
+    if let Err(e) = tie_to_this_process(&child) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(e);
+    }
+    Ok(child)
+}
+fn tie_to_this_process(child: &Child) -> Result<()> {
+    use windows_sys::Win32::System::JobObjects::*;
+    static JOB: OnceLock<usize> = OnceLock::new();
+    let job = *JOB.get_or_init(|| unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            size_of_val(&limits) as u32,
+        );
+        job as usize
+    });
+    ensure!(
+        unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle()) } != 0,
+        "The local engine could not be supervised"
+    );
+    Ok(())
 }

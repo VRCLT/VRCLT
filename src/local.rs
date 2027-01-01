@@ -6,15 +6,14 @@ pub mod voice;
 pub use lane::supervise;
 pub use store::{MODELS, Model, Role, cancel, download, model, progress, translators};
 
-use crate::{config::Config, labels::LANGUAGES};
+use crate::{config::Config, labels::LANGUAGES, platform};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{
-    os::windows::{io::AsRawHandle, process::CommandExt},
     path::Path,
     process::{Child, Command, Stdio},
-    sync::{LazyLock, OnceLock},
+    sync::LazyLock,
     time::{Duration, Instant},
 };
 use tokio::sync::Mutex;
@@ -77,29 +76,6 @@ static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
 /// One server for each kind of model. They are shared by both directions of a
 /// conversation and by the text seen in the headset.
 static SERVERS: LazyLock<[Mutex<Option<Server>>; 2]> = LazyLock::new(Default::default);
-
-/// Ends the servers with this process, however it ends.
-fn tie_to_this_process(child: &Child) -> Result<()> {
-    use windows_sys::Win32::System::JobObjects::*;
-    static JOB: OnceLock<usize> = OnceLock::new();
-    let job = *JOB.get_or_init(|| unsafe {
-        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        SetInformationJobObject(
-            job,
-            JobObjectExtendedLimitInformation,
-            (&raw const limits).cast(),
-            size_of_val(&limits) as u32,
-        );
-        job as usize
-    });
-    ensure!(
-        unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle()) } != 0,
-        "The local engine could not be supervised"
-    );
-    Ok(())
-}
 
 async fn endpoint(cfg: &Config, role: Role) -> Result<Endpoint> {
     let id = match role {
@@ -195,25 +171,22 @@ async fn launch(runtime: &Path, command: Vec<String>) -> Result<Server> {
         };
         format!("{:016x}{:016x}", word(), word())
     };
-    let child = Command::new(runtime.join("llama-server.exe"))
+    let mut start = Command::new(runtime.join(store::SERVER));
+    start
         .args(&command)
         .args(["--port", &port.to_string()])
         .env("LLAMA_API_KEY", &key)
         .current_dir(runtime)
-        // No window, and below normal priority so the game comes first.
-        .creation_flags(0x0800_0000 | 0x0000_4000)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .context("The local engine could not start")?;
+        .stderr(Stdio::null());
+    let child = platform::spawn_background(start).context("The local engine could not start")?;
     let mut server = Server {
         child,
         url: format!("http://127.0.0.1:{port}/v1"),
         key,
         command,
     };
-    tie_to_this_process(&server.child)?;
     let started = Instant::now();
     let health = format!("http://127.0.0.1:{port}/health");
     while started.elapsed() < Duration::from_secs(120) {

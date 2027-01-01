@@ -153,6 +153,8 @@ fn rolling_message(src: &str, dst: &str) -> String {
         .join("\n")
 }
 #[derive(Debug, Clone)]
+// The tray and the hotkeys send some of these, and Linux has neither yet.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub enum Action {
     VoiceVolume(i32),
     VoiceMonitor(String),
