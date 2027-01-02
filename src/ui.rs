@@ -43,6 +43,7 @@ pub struct Studio {
     /// The engine whose details are open.
     detail: &'static str,
     server_open: bool,
+    luna_open: bool,
     terms: Option<&'static crate::local::Model>,
     downloading: bool,
     preview: sight::Preview,
@@ -120,6 +121,7 @@ impl Studio {
             page: Page::Live,
             detail: "gemini",
             server_open: false,
+            luna_open: false,
             terms: None,
             downloading: false,
             preview: Default::default(),
@@ -2328,6 +2330,7 @@ impl eframe::App for Studio {
                                 include_str!("../licenses/nemotron-reuse.txt"),
                             ),
                             ("llama.cpp", include_str!("../licenses/llamacpp.txt")),
+                            ("speech.cpp", include_str!("../licenses/speechcpp.txt")),
                             ("PP-OCR", include_str!("../licenses/paddleocr.txt")),
                             ("PLaMo", include_str!("../licenses/plamo.txt")),
                             ("audio.cpp", include_str!("../licenses/audiocpp.txt")),

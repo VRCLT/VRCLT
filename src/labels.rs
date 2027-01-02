@@ -48,10 +48,10 @@ impl Lang {
     }
     pub fn no_local_voice(self) -> &'static str {
         self.t(
-            "Windows에 이 언어의 음성이 없어 글로만 보냅니다. 음성을 추가한 뒤 다시 찾아 주세요.",
-            "Windows has no voice for this language, so your words go out as text only. Add one, then search again.",
-            "Windows にこの言語の音声がないため、文字だけで送ります。音声を追加してから、もう一度検索してください。",
-            "Windows 中没有该语言的语音，因此只发送文字。请添加语音后重新查找。",
+            "이 언어로 말할 음성이 없어 글로만 보냅니다. 아래에서 음성 모델을 고르거나, Windows 음성을 추가한 뒤 다시 찾아 주세요.",
+            "No voice here speaks this language, so your words go out as text only. Choose a voice model below, or add a Windows voice and search again.",
+            "この言語を話せる音声がないため、文字だけで送ります。下で音声モデルを選ぶか、Windows の音声を追加してから再検索してください。",
+            "没有可说该语言的语音，因此只发送文字。请在下方选择语音模型，或添加 Windows 语音后重新查找。",
         )
     }
     pub fn text_only_audio_hint(self) -> &'static str {

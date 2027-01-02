@@ -18,6 +18,7 @@ pub enum Role {
     Reading,
     Translate,
     Speech,
+    Voice,
 }
 struct File {
     path: &'static str,
@@ -56,8 +57,6 @@ macro_rules! hugging_face {
         )
     };
 }
-const ARCHIVE: &str = "runtime/llama-b13800-bin-win-vulkan-x64.zip";
-const RUNTIME: &str = "runtime/llama-b13800";
 pub const PLAMO_TERMS: &str = "https://plamo.preferredai.jp/info/plamo-community-license-en";
 
 pub static MODELS: &[Model] = &[
@@ -71,6 +70,18 @@ pub static MODELS: &[Model] = &[
             31_226_267,
             "cecb2f90529c985f5b77e02c87a3a676648b4389340748d8db9008f9fba46b12",
             "https://github.com/ggml-org/llama.cpp/releases/download/b13800/llama-b13800-bin-win-vulkan-x64.zip"
+        )],
+    },
+    Model {
+        id: "speech.cpp",
+        name: "speech.cpp",
+        role: Role::Runtime,
+        terms: None,
+        files: &[file!(
+            "runtime/speech-0.21.0-windows-x64-vulkan.zip",
+            21_647_148,
+            "1859732d6be42b0856af00b8bf1d7b8609a25822f8f7bfb357dd0a5e830e1945",
+            "https://github.com/nyosegawa/speech.cpp/releases/download/v0.21.0/speech-0.21.0-windows-x64-vulkan.zip"
         )],
     },
     Model {
@@ -235,6 +246,38 @@ pub static MODELS: &[Model] = &[
             ),
         ],
     },
+    Model {
+        id: "qwen3-tts-0.6b",
+        name: "Qwen3-TTS 0.6B",
+        role: Role::Voice,
+        terms: None,
+        files: &[file!(
+            "voice/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q6_K.gguf",
+            994_183_424,
+            "417a2e42aaa992cc1d3eb8aad48fe5bafa78af0c3eaeccc0d8c068a20d4045c5",
+            hugging_face!(
+                "sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF",
+                "fd9df9364613a92a86b4137074bc281204823033",
+                "Qwen3-TTS-12Hz-0.6B-CustomVoice-Q6_K.gguf"
+            )
+        )],
+    },
+    Model {
+        id: "qwen3-tts-1.7b",
+        name: "Qwen3-TTS 1.7B",
+        role: Role::Voice,
+        terms: None,
+        files: &[file!(
+            "voice/Qwen3-TTS-12Hz-1.7B-CustomVoice-Q6_K.gguf",
+            1_823_619_584,
+            "c4f49f4a1d2e15f5649a1e2f6af95e359f97088313a0c832a9d894f9aac44c51",
+            hugging_face!(
+                "sakasegawa/Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF",
+                "a72e6c6575d67652488cdffc1c863215a9899978",
+                "Qwen3-TTS-12Hz-1.7B-CustomVoice-Q6_K.gguf"
+            )
+        )],
+    },
 ];
 
 pub fn model(id: &str) -> Option<&'static Model> {
@@ -251,18 +294,35 @@ impl Model {
     /// tells a finished file from a missing one.
     pub fn installed(&self, folder: &Path) -> bool {
         if self.role == Role::Runtime {
-            return self.directory(folder).join("llama-server.exe").is_file();
+            return self.directory(folder).join(self.program()).is_file();
         }
         self.files
             .iter()
             .all(|f| fs::metadata(folder.join(f.path)).is_ok_and(|m| m.len() == f.size))
     }
+    /// The program that runs a model of this kind.
+    pub fn runtime(&self) -> Option<&'static Model> {
+        model(match self.role {
+            Role::Translate | Role::Speech => "llama.cpp",
+            Role::Voice => "speech.cpp",
+            Role::Runtime | Role::Reading => return None,
+        })
+    }
+    fn program(&self) -> &'static str {
+        if self.id == "speech.cpp" {
+            "speech.exe"
+        } else {
+            "llama-server.exe"
+        }
+    }
     pub fn directory(&self, folder: &Path) -> PathBuf {
         match self.role {
-            Role::Runtime => folder.join(RUNTIME),
+            Role::Runtime if self.id == "speech.cpp" => folder.join("runtime/speech-0.21.0"),
+            Role::Runtime => folder.join("runtime/llama-b13800"),
             Role::Reading => folder.join("ocr"),
             Role::Translate => folder.join("translate"),
             Role::Speech => folder.join("speech"),
+            Role::Voice => folder.join("voice"),
         }
     }
     pub(super) fn file(&self, folder: &Path, index: usize) -> String {
@@ -367,7 +427,7 @@ async fn fetch(
     }
     if model.role == Role::Runtime {
         let folder = folder.to_owned();
-        tokio::task::spawn_blocking(move || unpack(&folder)).await??;
+        tokio::task::spawn_blocking(move || unpack(model, &folder)).await??;
     }
     Ok(())
 }
@@ -440,10 +500,11 @@ async fn fetch_file(
 }
 
 /// Unpacks next to the final folder and moves it into place when complete.
-fn unpack(folder: &Path) -> Result<()> {
-    let target = folder.join(RUNTIME);
+fn unpack(runtime: &Model, folder: &Path) -> Result<()> {
+    let target = runtime.directory(folder);
+    let archive = folder.join(runtime.files[0].path);
     let stage = tempfile::tempdir_in(folder.join("runtime"))?;
-    let mut zip = zip::ZipArchive::new(fs::File::open(folder.join(ARCHIVE))?)?;
+    let mut zip = zip::ZipArchive::new(fs::File::open(&archive)?)?;
     for i in 0..zip.len() {
         let mut item = zip.by_index(i)?;
         let name = item.enclosed_name().context("Invalid archive path")?;
@@ -454,14 +515,14 @@ fn unpack(folder: &Path) -> Result<()> {
         std::io::copy(&mut item, &mut fs::File::create(path)?)?;
     }
     ensure!(
-        stage.path().join("llama-server.exe").is_file(),
+        stage.path().join(runtime.program()).is_file(),
         "Missing local engine in its package"
     );
     if target.exists() {
         fs::remove_dir_all(&target)?;
     }
     fs::rename(stage.path(), &target)?;
-    let _ = fs::remove_file(folder.join(ARCHIVE));
+    let _ = fs::remove_file(archive);
     Ok(())
 }
 

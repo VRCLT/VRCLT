@@ -1,10 +1,11 @@
 //! A conversation direction on the local models: speech to words to translation.
-use super::{Missing, missing, model, transcribe, translate, voice};
+use super::{LUNA_NAME, Missing, missing, model, speaker, transcribe, translate, voice};
 use crate::{
     audio::rms,
     config::Config,
     runtime::{Lane, Phase, same_words},
 };
+use anyhow::Result;
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -26,7 +27,7 @@ const SHORTEST: usize = SECOND * 3 / 10;
 const FAINTEST: f32 = 60.;
 
 /// The level of the loudest 20 ms.
-fn loudest(pcm: &[u8]) -> f32 {
+pub(super) fn loudest(pcm: &[u8]) -> f32 {
     pcm.chunks(SECOND / 50)
         .map(|part| {
             let samples: Vec<i16> = part
@@ -90,6 +91,7 @@ pub async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
                 format!("{} is not downloaded yet", model(id).map_or(id, |m| m.name))
             }
             Missing::Address => "Enter the address and model of your server".into(),
+            Missing::Key => format!("Enter a key for {LUNA_NAME}"),
         };
         lane.phase(Phase::Stopped);
         return;
@@ -125,15 +127,54 @@ async fn listen(lane: &Lane, pause: Duration, tx: mpsc::Sender<Vec<u8>>) {
     }
 }
 
+/// Who reads the translations aloud.
+enum Speaker {
+    Model,
+    Windows(voice::Voice),
+}
+impl Speaker {
+    fn choose(cfg: &Config, target: &str) -> Option<Self> {
+        if speaker::speaks(cfg, target) {
+            return Some(Self::Model);
+        }
+        voice::voice_for(target).map(Self::Windows)
+    }
+    async fn say(&self, cfg: &Config, lane: &Lane, text: &str, target: &str) -> Result<()> {
+        let text = &speaker::spoken(text);
+        if !text.chars().any(char::is_alphanumeric) {
+            return Ok(());
+        }
+        match self {
+            Self::Model => speaker::speak(cfg, text, target, &mut |pcm| lane.play(pcm)).await,
+            Self::Windows(voice) => {
+                let (voice, text) = (voice.clone(), text.to_owned());
+                let pcm = tokio::task::spawn_blocking(move || voice::synthesize(&voice, &text));
+                lane.play(&pcm.await??);
+                Ok(())
+            }
+        }
+    }
+}
+
 async fn answer(cfg: &Config, lane: &Lane, mut speech: mpsc::Receiver<Vec<u8>>, speak: bool) {
     let target = cfg.s(Config::target_path(lane.inbound)).to_owned();
-    let voice = speak.then(|| voice::voice_for(&target)).flatten();
+    let speaker = speak.then(|| Speaker::choose(cfg, &target)).flatten();
     let echo = !lane.inbound && cfg.b("/outbound/echo_target_language");
     // Load the models before the first words instead of after them.
     lane.phase(Phase::Connecting);
     let silence = vec![0; SECOND / 2];
-    let (heard, written) = tokio::join!(transcribe(cfg, &silence), translate(cfg, "OK", &target));
-    let mut failed = heard.and(written).err();
+    let voice = async {
+        match &speaker {
+            Some(Speaker::Model) => speaker::speak(cfg, "", &target, &mut |_| ()).await,
+            _ => Ok(()),
+        }
+    };
+    let (heard, written, voice) = tokio::join!(
+        transcribe(cfg, &silence),
+        translate(cfg, "OK", &target),
+        voice
+    );
+    let mut failed = heard.and(written).and(voice.map(|()| String::new())).err();
     loop {
         match failed.take() {
             None => {
@@ -164,13 +205,10 @@ async fn answer(cfg: &Config, lane: &Lane, mut speech: mpsc::Receiver<Vec<u8>>, 
             lane.fragment(false, &translated, "");
             // The words should be readable while the voice is still being made.
             lane.finish();
-            if let Some(voice) = &voice
+            if let Some(speaker) = &speaker
                 && (echo || !same_words(&words, &translated))
             {
-                let voice = voice.clone();
-                let pcm =
-                    tokio::task::spawn_blocking(move || voice::synthesize(&voice, &translated));
-                lane.play(&pcm.await??);
+                speaker.say(cfg, lane, &translated, &target).await?;
             }
             anyhow::Ok(())
         }
@@ -261,6 +299,9 @@ mod tests {
             let mut cfg = Config::default();
             cfg.data["local"]["folder"] = std::env::var("VRCLT_MODELS").unwrap().into();
             cfg.data["outbound"]["target_language"] = target.into();
+            if let Ok(voice) = std::env::var("VRCLT_VOICE") {
+                cfg.data["local"]["voice"] = voice.into();
+            }
             let lane = Lane::new(false, 16_000, true, Default::default(), None);
             let (tx, rx) = mpsc::channel(1);
             tx.send(speech.clone()).await.unwrap();

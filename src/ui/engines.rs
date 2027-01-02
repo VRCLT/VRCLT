@@ -26,6 +26,18 @@ fn describe(id: &str, l: Lang) -> &'static str {
             "翻译专用 · 更准确但较慢",
         ),
         "plamo-3-2b" => "Built with PLaMo",
+        "qwen3-tts-0.6b" => l.t(
+            "그래픽 메모리 약 1 GB · 짧은 말에서 덜 안정적",
+            "About 1 GB of graphics memory · less steady on short words",
+            "グラフィックメモリ約 1 GB · 短い言葉では不安定なことがあります",
+            "约占 1 GB 显存 · 短句不够稳定",
+        ),
+        "qwen3-tts-1.7b" => l.t(
+            "추천 · 더 또렷하고 바로 말함 · 그래픽 메모리 약 2 GB",
+            "Recommended · clearer, starts at once · about 2 GB of graphics memory",
+            "おすすめ · より明瞭ですぐ話す · グラフィックメモリ約 2 GB",
+            "推荐 · 更清晰、立即开口 · 约占 2 GB 显存",
+        ),
         "qwen3-asr-0.6b" => l.t("가벼움", "Light", "軽い", "轻量"),
         "qwen3-asr-1.7b" => l.t(
             "더 정확하지만 느림",
@@ -165,11 +177,8 @@ impl Studio {
     }
     pub(super) fn fetch_now(&mut self, model: &'static Model, ctx: &Context) {
         let folder = self.cfg.models_dir();
-        // The language and speech models need the program that runs them.
-        let runtime = matches!(model.role, Role::Translate | Role::Speech)
-            .then(|| local::model("llama.cpp"))
-            .flatten();
-        for m in runtime.into_iter().chain([model]) {
+        // Most models need the program that runs them.
+        for m in model.runtime().into_iter().chain([model]) {
             if m.installed(&folder) {
                 continue;
             }
@@ -269,8 +278,15 @@ impl Studio {
             });
             if self.cfg.is_local(false) {
                 let target = self.cfg.s(Config::target_path(false));
-                if let Some(voice) = local::voice::voice_for(target) {
-                    let label = l.t("번역 음성", "Translated voice", "翻訳音声", "翻译语音");
+                let label = l.t("번역 음성", "Translated voice", "翻訳音声", "翻译语音");
+                if local::speaker::speaks(&self.cfg, target) {
+                    let id = local::speaker::speaker(&self.cfg, target);
+                    let name = local::speaker::SPEAKERS
+                        .iter()
+                        .find(|s| s.0 == id)
+                        .map_or(id, |s| s.1);
+                    hint(ui, &format!("{label}: {name} (Qwen3-TTS)"));
+                } else if let Some(voice) = local::voice::voice_for(target) {
                     hint(ui, &format!("{label}: {} (Windows)", voice.name));
                 } else if self.devices_ready {
                     hint(ui, l.no_local_voice());
@@ -316,9 +332,12 @@ impl Studio {
                 });
         });
         self.models(ui, Role::Translate, ctx);
+        self.luna(ui, ctx);
         self.own_server(ui, ctx);
         ui.add_space(6.);
         self.models(ui, Role::Speech, ctx);
+        ui.add_space(6.);
+        self.voices(ui, ctx);
         self.local_options(ui, ctx);
         ui.add_space(8.);
         ui.label(bold(l.t("온라인", "Online", "オンライン", "在线"), 20.));
@@ -374,25 +393,30 @@ impl Studio {
         let l = self.lang;
         hint(
             ui,
-            if role == Role::Translate {
-                l.t("번역 모델", "Translation model", "翻訳モデル", "翻译模型")
-            } else {
-                l.t(
+            match role {
+                Role::Translate => l.t("번역 모델", "Translation model", "翻訳モデル", "翻译模型"),
+                Role::Voice => l.t(
+                    "번역을 말해 줄 음성",
+                    "Voice that speaks translations",
+                    "翻訳を読み上げる音声",
+                    "朗读翻译的语音",
+                ),
+                _ => l.t(
                     "음성 인식 모델 (말소리 → 글 → 번역)",
                     "Speech model (speech → text → translation)",
                     "音声認識モデル (声 → 文字 → 翻訳)",
                     "语音识别模型 (语音 → 文字 → 翻译)",
-                )
+                ),
             },
         );
         let folder = self.cfg.models_dir();
-        let runtime = local::model("llama.cpp").is_some_and(|m| m.installed(&folder));
-        let (now, key) = if role == Role::Translate {
-            (self.cfg.translator().to_owned(), "translator")
-        } else {
-            (self.cfg.recognizer().to_owned(), "speech")
+        let (now, key) = match role {
+            Role::Translate => (self.cfg.translator().to_owned(), "translator"),
+            Role::Voice => (self.cfg.local_voice().to_owned(), "voice"),
+            _ => (self.cfg.recognizer().to_owned(), "speech"),
         };
         for model in local::MODELS.iter().filter(|m| m.role == role) {
+            let runtime = model.runtime().is_none_or(|m| m.installed(&folder));
             let installed = runtime && model.installed(&folder);
             match model_row(ui, l, model, installed, now == model.id) {
                 Some(Press::Use) => self.set_local(key, model.id.into(), ctx),
@@ -410,6 +434,165 @@ impl Studio {
             self.draft.data["local"][key] = value;
             self.restart_local(ctx);
         }
+    }
+    /// The voice that speaks translations: the models, who speaks, and where they run.
+    fn voices(&mut self, ui: &mut Ui, ctx: &Context) {
+        let l = self.lang;
+        self.models(ui, Role::Voice, ctx);
+        if self.cfg.local_voice() == "windows" {
+            hint(
+                ui,
+                l.t(
+                    "지금은 Windows에 설치된 음성이 말합니다.",
+                    "The voices installed in Windows speak now.",
+                    "現在は Windows にインストールされた音声が読み上げます。",
+                    "目前由 Windows 中安装的语音朗读。",
+                ),
+            );
+            return;
+        }
+        ui.horizontal(|ui| {
+            let now = self.cfg.s("/local/speaker").to_owned();
+            let auto = l.t(
+                "언어에 맞게 자동",
+                "Automatic for the language",
+                "言語に合わせて自動",
+                "按语言自动选择",
+            );
+            let mut picked = None;
+            ComboBox::from_id_salt("local-speaker")
+                .width(220.)
+                .selected_text(
+                    local::speaker::SPEAKERS
+                        .iter()
+                        .find(|s| s.0 == now)
+                        .map_or(auto, |s| s.1),
+                )
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(now.is_empty(), auto).clicked() {
+                        picked = Some("");
+                    }
+                    for (id, name, home) in local::speaker::SPEAKERS {
+                        let text = format!("{name} · {}", lang_name(home));
+                        if ui.selectable_label(now == id, text).clicked() {
+                            picked = Some(id);
+                        }
+                    }
+                });
+            if let Some(id) = picked.filter(|id| *id != now) {
+                self.set_local("speaker", id.into(), ctx);
+            }
+            ui.scope(|ui| {
+                ui.set_max_width(240.);
+                let gpu = self.cfg.b("/local/voice_gpu");
+                if segments(
+                    ui,
+                    "local-voice-gpu",
+                    [
+                        "CPU",
+                        l.t("그래픽 카드", "Graphics card", "グラフィックカード", "显卡"),
+                    ],
+                    gpu,
+                ) {
+                    self.set_local("voice_gpu", (!gpu).into(), ctx);
+                }
+            });
+            let windows = l.t(
+                "Windows 음성으로 돌아가기",
+                "Back to Windows voices",
+                "Windows の音声に戻す",
+                "改回 Windows 语音",
+            );
+            if ui.button(windows).clicked() {
+                self.set_local("voice", "windows".into(), ctx);
+            }
+        });
+    }
+    /// The one translator of this list that is online, with its key.
+    fn luna(&mut self, ui: &mut Ui, ctx: &Context) {
+        let l = self.lang;
+        let used = self.cfg.translator() == local::LUNA;
+        let ready = !self.cfg.luna_key().is_empty();
+        card_frame()
+            .inner_margin(Margin::symmetric(14, 9))
+            .fill(if used { SOFT } else { PAPER })
+            .stroke(Stroke::new(1_f32, if used { SKY } else { LINE }))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.;
+                        ui.label(bold(local::LUNA_NAME, 17.));
+                        ui.label(
+                            RichText::new(l.t(
+                                "온라인 · 유료 · 인식한 글이 OpenAI나 OpenRouter로 전송됩니다",
+                                "Online · paid · the recognized text goes to OpenAI or OpenRouter",
+                                "オンライン · 有料 · 認識した文字が OpenAI か OpenRouter に送信されます",
+                                "在线 · 付费 · 识别出的文字会发送到 OpenAI 或 OpenRouter",
+                            ))
+                            .size(13.)
+                            .color(MUTE),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let text = if self.luna_open {
+                            l.t("접기", "Close", "閉じる", "收起")
+                        } else {
+                            l.t("키 입력", "Enter key", "キーを入力", "填写密钥")
+                        };
+                        if ui.add(Button::new(text).min_size(vec2(88., 34.))).clicked() {
+                            self.luna_open = !self.luna_open;
+                        }
+                        if used {
+                            ui.label(
+                                RichText::new(l.t("사용 중", "In use", "使用中", "使用中"))
+                                    .color(MINT),
+                            );
+                        } else if ready {
+                            let text = l.t("사용", "Use", "使う", "使用");
+                            if ui.add(Button::new(text).min_size(vec2(88., 34.))).clicked() {
+                                self.set_local("translator", local::LUNA.into(), ctx);
+                            }
+                        }
+                    });
+                });
+                if !self.luna_open {
+                    return;
+                }
+                ui.add_space(4.);
+                self.edit(
+                    ui,
+                    "/local/luna_key",
+                    l.t(
+                        "OpenRouter 또는 OpenAI 키 (비우면 GPT 엔진에 입력한 키를 씁니다)",
+                        "OpenRouter or OpenAI key (empty: the key entered for the GPT engine)",
+                        "OpenRouter か OpenAI のキー (空欄なら GPT エンジンのキーを使います)",
+                        "OpenRouter 或 OpenAI 密钥 (留空则使用 GPT 引擎的密钥)",
+                    ),
+                );
+                let key = self.draft.s("/local/luna_key").to_owned();
+                ui.add_enabled_ui(
+                    !key.is_empty() || !self.cfg.key("openai").is_empty(),
+                    |ui| {
+                        let text = l.t(
+                            "저장하고 사용",
+                            "Save and use",
+                            "保存して使う",
+                            "保存并使用",
+                        );
+                        if primary(ui, text).clicked() {
+                            let mut cfg = self.cfg.clone();
+                            cfg.data["local"]["luna_key"] = key.into();
+                            cfg.data["local"]["translator"] = local::LUNA.into();
+                            if self.save(cfg) {
+                                self.draft.data["local"] = self.cfg.data["local"].clone();
+                                self.luna_open = false;
+                                self.restart_local(ctx);
+                            }
+                        }
+                    },
+                );
+            });
     }
     fn own_server(&mut self, ui: &mut Ui, ctx: &Context) {
         let l = self.lang;
@@ -629,6 +812,7 @@ pub(super) fn needs(cfg: &Config, inbound: bool, l: Lang) -> Option<String> {
     }
     Some(match local::missing(cfg, true)? {
         Missing::Address => l.server_needed().into(),
+        Missing::Key => format!("{}  —  {}", local::LUNA_NAME, l.key_needed()),
         Missing::Model(id) => {
             let name = local::model(id).map_or(id, |m| m.name);
             match l {

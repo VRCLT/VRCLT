@@ -185,7 +185,7 @@ pub fn describe(cfg: &Config, l: Lang) -> String {
 pub fn needed(cfg: &Config) -> Vec<&'static local::Model> {
     let folder = cfg.models_dir();
     let mut ids = vec!["pp-ocr"];
-    if cfg.translator() != local::CUSTOM {
+    if local::model(cfg.translator()).is_some() {
         ids.extend(["llama.cpp", cfg.translator()]);
     }
     ids.into_iter()
@@ -221,7 +221,10 @@ impl Change {
     }
 }
 pub fn translator_name(cfg: &Config, l: Lang) -> &'static str {
-    local::model(cfg.translator()).map_or_else(|| l.own_server(), |m| m.name)
+    match cfg.translator() {
+        local::LUNA => local::LUNA_NAME,
+        id => local::model(id).map_or_else(|| l.own_server(), |m| m.name),
+    }
 }
 /// The next translation model that is ready to use, for a button in the headset.
 pub fn next_translator(cfg: &Config) -> Option<&'static str> {
@@ -232,6 +235,9 @@ pub fn next_translator(cfg: &Config) -> Option<&'static str> {
         .collect();
     if !cfg.s("/local/custom_url").is_empty() && !cfg.s("/local/custom_model").is_empty() {
         ready.push(local::CUSTOM);
+    }
+    if !cfg.s("/local/luna_key").is_empty() {
+        ready.push(local::LUNA);
     }
     let now = ready.iter().position(|id| *id == cfg.translator());
     let next = ready.get(now.map_or(0, |i| (i + 1) % ready.len()))?;

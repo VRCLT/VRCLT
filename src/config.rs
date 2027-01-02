@@ -235,15 +235,17 @@ impl Config {
         }
         self.data["inbound"]["provider"] = incoming.into();
     }
-    /// My words go out as text only: chosen, or because Windows has no
+    /// My words go out as text only: chosen, or because this PC has no
     /// voice in that language for the local engine.
     pub fn text_only(&self) -> bool {
         self.b("/outbound/text_only") || self.lacks_voice()
     }
-    /// The local engine translates my words into a language no Windows voice speaks.
+    /// The local engine translates my words into a language no voice here speaks.
     pub fn lacks_voice(&self) -> bool {
+        let target = self.s(Self::target_path(false));
         self.is_local(false)
-            && crate::local::voice::voice_for(self.s(Self::target_path(false))).is_none()
+            && crate::local::voice::voice_for(target).is_none()
+            && !crate::local::speaker::speaks(self, target)
     }
     /// Where the local models are kept.
     pub fn models_dir(&self) -> PathBuf {
@@ -253,13 +255,31 @@ impl Config {
             folder => folder.into(),
         }
     }
-    /// The model that translates text on this PC, or `custom` for the user's own server.
+    /// The model that translates text on this PC, `custom` for the user's own server,
+    /// or `gpt-6-luna` online.
     pub fn translator(&self) -> &str {
         let id = self.s("/local/translator");
-        if id == crate::local::CUSTOM || crate::local::translators().any(|m| m.id == id) {
+        if id == crate::local::CUSTOM
+            || id == crate::local::LUNA
+            || crate::local::translators().any(|m| m.id == id)
+        {
             id
         } else {
             "hy-mt3-1.8b"
+        }
+    }
+    /// Luna's own key, or else the one entered for OpenAI.
+    pub fn luna_key(&self) -> String {
+        match self.s("/local/luna_key") {
+            "" => self.key("openai"),
+            key => key.into(),
+        }
+    }
+    /// The model that speaks translations on this PC, or `windows` for its installed voices.
+    pub fn local_voice(&self) -> &str {
+        match self.s("/local/voice") {
+            id @ ("qwen3-tts-0.6b" | "qwen3-tts-1.7b") => id,
+            _ => "windows",
         }
     }
     pub fn recognizer(&self) -> &str {
