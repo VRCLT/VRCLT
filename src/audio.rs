@@ -305,10 +305,17 @@ pub fn playback(
         }
     }
     let mut c = endpoint.get_iaudioclient()?;
-    init(&mut c, Direction::Render, rate)?;
+    // A mono stream opened through `WaveFormat::new` is placed on the front left
+    // speaker alone, so the voice is written to both sides instead.
+    init_format(
+        &mut c,
+        Direction::Render,
+        &WaveFormat::new(16, 16, SampleType::Int, rate, 2, None),
+    )?;
     let event = c.set_get_eventhandle()?;
     let render = c.get_audiorenderclient()?;
-    let mut buf = vec![0; c.get_buffer_size()? as usize * 2];
+    let mut buf = Vec::new();
+    let mut stereo = Vec::new();
     c.start_stream()?;
     lane.playback_status(q, matches!(output, Playback::Monitor { .. }), String::new());
     while lane.alive() && q.is_open() {
@@ -321,10 +328,18 @@ pub fn playback(
         }
         buf.resize(len, 0);
         q.render_block(&mut buf, lane, output);
-        render.write_to_device(&buf, None)?;
+        both_sides(&buf, &mut stereo);
+        render.write_to_device(&stereo, None)?;
     }
     c.stop_stream()?;
     Ok(())
+}
+fn both_sides(mono: &[u8], stereo: &mut Vec<u8>) {
+    stereo.clear();
+    for sample in mono.chunks_exact(2) {
+        stereo.extend_from_slice(sample);
+        stereo.extend_from_slice(sample);
+    }
 }
 
 // Match the legacy game tap's equal-weight stereo downmix. Compact in place
@@ -772,6 +787,54 @@ mod tests {
         duplicate.push(&silence);
         playback(&lane, &duplicate, &primary, 24000, &mode).unwrap();
         assert!(!duplicate.is_open());
+    }
+    #[test]
+    fn every_sample_goes_to_both_sides() {
+        let mut stereo = vec![9; 3];
+        both_sides(&[1, 2, 3, 4], &mut stereo);
+        assert_eq!(stereo, [1, 2, 1, 2, 3, 4, 3, 4]);
+    }
+    #[test]
+    #[ignore = "Plays a quiet tone on the WASAPI render endpoint in VRCLT_TEST_OUTPUT"]
+    fn playback_reaches_both_ears_equally() -> Result<()> {
+        let name = std::env::var("VRCLT_TEST_OUTPUT")?;
+        let _com = ComApartment::open()?;
+        let mut client = device(Direction::Render, &name)?.get_iaudioclient()?;
+        init_format(
+            &mut client,
+            Direction::Capture,
+            &WaveFormat::new(32, 32, SampleType::Float, INPUT_RATE, 2, None),
+        )?;
+        let event = client.set_get_eventhandle()?;
+        let reader = client.get_audiocaptureclient()?;
+        client.start_stream()?;
+        let lane = Lane::new(false, 16000, true, Default::default(), None);
+        let tone: Vec<u8> = (0..24000)
+            .flat_map(|i| (((f64::from(i) * 0.115).sin() * 1600.) as i16).to_le_bytes())
+            .collect();
+        lane.play(&tone);
+        let mut peak = [0f32; 2];
+        std::thread::scope(|scope| -> Result<()> {
+            let worker =
+                scope.spawn(|| playback(&lane, &lane.tts, &name, 24000, &Playback::Translated));
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < deadline && !worker.is_finished() {
+                let _ = event.wait_for_event(50);
+                while let Some(frames) = reader.get_next_packet_size()?.filter(|n| *n > 0) {
+                    let mut buf = vec![0; frames as usize * 8];
+                    let (n, _) = reader.read_from_device(&mut buf)?;
+                    for (i, v) in buf[..n as usize * 8].chunks_exact(4).enumerate() {
+                        let v = f32::from_le_bytes(v.try_into().unwrap()).abs();
+                        peak[i % 2] = peak[i % 2].max(v);
+                    }
+                }
+            }
+            lane.tts.close();
+            worker.join().unwrap()
+        })?;
+        println!("left {} right {}", peak[0], peak[1]);
+        anyhow::ensure!(peak[0] > 0.04 && (peak[0] - peak[1]).abs() < 0.002);
+        Ok(())
     }
     #[test]
     #[ignore = "requires an active VB-CABLE input and output on Windows"]
