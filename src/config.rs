@@ -256,11 +256,11 @@ impl Config {
         }
     }
     /// The model that translates text on this PC, `custom` for the user's own server,
-    /// or `gpt-6-luna` online.
+    /// or one that is online.
     pub fn translator(&self) -> &str {
         let id = self.s("/local/translator");
         if id == crate::local::CUSTOM
-            || id == crate::local::LUNA
+            || crate::local::online(id).is_some()
             || crate::local::translators().any(|m| m.id == id)
         {
             id
@@ -268,8 +268,8 @@ impl Config {
             "hy-mt3-1.8b"
         }
     }
-    /// Luna's own key, or else the one entered for OpenAI.
-    pub fn luna_key(&self) -> String {
+    /// The key of the online translators, or else the one entered for OpenAI.
+    pub fn online_key(&self) -> String {
         match self.s("/local/luna_key") {
             "" => self.key("openai"),
             key => key.into(),
@@ -278,7 +278,7 @@ impl Config {
     /// The model that speaks translations on this PC, or `windows` for its installed voices.
     pub fn local_voice(&self) -> &str {
         match self.s("/local/voice") {
-            id @ ("qwen3-tts-0.6b" | "qwen3-tts-1.7b") => id,
+            id @ ("qwen3-tts-0.6b" | "qwen3-tts-1.7b" | crate::local::clone::MINE) => id,
             _ => "windows",
         }
     }

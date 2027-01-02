@@ -278,12 +278,11 @@ impl Studio {
                 {
                     picked = Some(local::CUSTOM);
                 }
-                if (now == local::LUNA || !self.cfg.s("/local/luna_key").is_empty())
-                    && ui
-                        .selectable_label(now == local::LUNA, local::LUNA_NAME)
-                        .clicked()
-                {
-                    picked = Some(local::LUNA);
+                let key = self.cfg.s("/local/luna_key");
+                for o in local::ONLINE.iter().filter(|o| now == o.id || o.takes(key)) {
+                    if ui.selectable_label(now == o.id, o.name).clicked() {
+                        picked = Some(o.id);
+                    }
                 }
                 ui.separator();
                 more = ui

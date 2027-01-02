@@ -51,13 +51,17 @@ soniox:                      # Soniox streaming speech recognition + translation
 
 local:                       # models that run on this PC: free, no key, nothing is sent out
   folder: ""                 # where they are kept; "" = %LOCALAPPDATA%\vrclt\models
-  translator: hy-mt3-1.8b    # hy-mt3-1.8b | hy-mt3-7b | plamo-3-2b | custom |
-                             # gpt-6-luna (online and paid: the recognized text is sent out)
-  luna_key: ""               # translator: gpt-6-luna - key of OpenRouter or OpenAI;
-                             # "" = the key of the GPT engine
+  translator: hy-mt3-1.8b    # hy-mt3-1.8b | hy-mt3-7b | plamo-3-2b | custom | online and paid,
+                             # the recognized text is sent out: gpt-6-luna |
+                             # deepseek-v4.1-flash | gemma-4-26b
+  luna_key: ""               # key of OpenRouter for the online translators; gpt-6-luna also
+                             # takes one of OpenAI, and "" = the key of the GPT engine
   speech: qwen3-asr-0.6b     # qwen3-asr-0.6b | qwen3-asr-1.7b
   voice: windows             # who speaks translations: windows (installed voices) |
-                             # qwen3-tts-0.6b | qwen3-tts-1.7b
+                             # qwen3-tts-0.6b | qwen3-tts-1.7b |
+                             # qwen3-tts-mine (your own voice, once it is registered)
+  my_voice: ""               # voice: qwen3-tts-mine - a WAV of 5 to 20 seconds of your voice;
+                             # Engines records it, and it stays on this PC
   speaker: ""                # voice: qwen3-tts-* - ryan, aiden, sohee, ono_anna, serena,
                              # vivian, uncle_fu, dylan or eric; "" = one for the language
   voice_gpu: true            # run the qwen3-tts voice on the graphics card

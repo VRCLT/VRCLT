@@ -123,7 +123,7 @@ async fn read(
                 local::model(id).map_or(id, |m| m.name)
             ),
             local::Missing::Address => anyhow!("Enter the address and model of your server"),
-            local::Missing::Key => anyhow!("Enter a key for {}", local::LUNA_NAME),
+            local::Missing::Key(name) => anyhow!("Enter a key for {name}"),
         });
     }
     let folder = cfg.models_dir().join("ocr");

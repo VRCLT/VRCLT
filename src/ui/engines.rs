@@ -38,6 +38,12 @@ fn describe(id: &str, l: Lang) -> &'static str {
             "おすすめ · より明瞭ですぐ話す · グラフィックメモリ約 2 GB",
             "推荐 · 更清晰、立即开口 · 约占 2 GB 显存",
         ),
+        local::clone::MINE => l.t(
+            "내 목소리로 말함 · 문장마다 1~2초 뒤에 시작 · 그래픽 메모리 약 2 GB",
+            "Speaks in your voice · starts 1–2 s after a sentence · about 2 GB of graphics memory",
+            "自分の声で話す · 文ごとに 1～2 秒後に開始 · グラフィックメモリ約 2 GB",
+            "用你的声音说话 · 每句约 1～2 秒后开始 · 约占 2 GB 显存",
+        ),
         "qwen3-asr-0.6b" => l.t("가벼움", "Light", "軽い", "轻量"),
         "qwen3-asr-1.7b" => l.t(
             "더 정확하지만 느림",
@@ -281,10 +287,14 @@ impl Studio {
                 let label = l.t("번역 음성", "Translated voice", "翻訳音声", "翻译语音");
                 if local::speaker::speaks(&self.cfg, target) {
                     let id = local::speaker::speaker(&self.cfg, target);
-                    let name = local::speaker::SPEAKERS
-                        .iter()
-                        .find(|s| s.0 == id)
-                        .map_or(id, |s| s.1);
+                    let name = if self.cfg.local_voice() == local::clone::MINE {
+                        l.t("내 목소리", "My voice", "自分の声", "我的声音")
+                    } else {
+                        local::speaker::SPEAKERS
+                            .iter()
+                            .find(|s| s.0 == id)
+                            .map_or(id, |s| s.1)
+                    };
                     hint(ui, &format!("{label}: {name} (Qwen3-TTS)"));
                 } else if let Some(voice) = local::voice::voice_for(target) {
                     hint(ui, &format!("{label}: {} (Windows)", voice.name));
@@ -332,7 +342,7 @@ impl Studio {
                 });
         });
         self.models(ui, Role::Translate, ctx);
-        self.luna(ui, ctx);
+        self.online(ui, ctx);
         self.own_server(ui, ctx);
         ui.add_space(6.);
         self.models(ui, Role::Speech, ctx);
@@ -427,7 +437,7 @@ impl Studio {
         }
     }
     /// Saves one option of the engine on this PC and lets it take effect.
-    fn set_local(&mut self, key: &str, value: serde_json::Value, ctx: &Context) {
+    pub(super) fn set_local(&mut self, key: &str, value: serde_json::Value, ctx: &Context) {
         let mut cfg = self.cfg.clone();
         cfg.data["local"][key] = value.clone();
         if self.save(cfg) {
@@ -451,6 +461,10 @@ impl Studio {
             );
             return;
         }
+        let mine = self.cfg.local_voice() == local::clone::MINE;
+        if mine {
+            self.my_voice(ui, ctx);
+        }
         ui.horizontal(|ui| {
             let now = self.cfg.s("/local/speaker").to_owned();
             let auto = l.t(
@@ -460,25 +474,27 @@ impl Studio {
                 "按语言自动选择",
             );
             let mut picked = None;
-            ComboBox::from_id_salt("local-speaker")
-                .width(220.)
-                .selected_text(
-                    local::speaker::SPEAKERS
-                        .iter()
-                        .find(|s| s.0 == now)
-                        .map_or(auto, |s| s.1),
-                )
-                .show_ui(ui, |ui| {
-                    if ui.selectable_label(now.is_empty(), auto).clicked() {
-                        picked = Some("");
-                    }
-                    for (id, name, home) in local::speaker::SPEAKERS {
-                        let text = format!("{name} · {}", lang_name(home));
-                        if ui.selectable_label(now == id, text).clicked() {
-                            picked = Some(id);
+            if !mine {
+                ComboBox::from_id_salt("local-speaker")
+                    .width(220.)
+                    .selected_text(
+                        local::speaker::SPEAKERS
+                            .iter()
+                            .find(|s| s.0 == now)
+                            .map_or(auto, |s| s.1),
+                    )
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(now.is_empty(), auto).clicked() {
+                            picked = Some("");
                         }
-                    }
-                });
+                        for (id, name, home) in local::speaker::SPEAKERS {
+                            let text = format!("{name} · {}", lang_name(home));
+                            if ui.selectable_label(now == id, text).clicked() {
+                                picked = Some(id);
+                            }
+                        }
+                    });
+            }
             if let Some(id) = picked.filter(|id| *id != now) {
                 self.set_local("speaker", id.into(), ctx);
             }
@@ -508,90 +524,104 @@ impl Studio {
             }
         });
     }
-    /// The one translator of this list that is online, with its key.
-    fn luna(&mut self, ui: &mut Ui, ctx: &Context) {
+    /// The translators of this list that are online. One key serves them all.
+    fn online(&mut self, ui: &mut Ui, ctx: &Context) {
         let l = self.lang;
-        let used = self.cfg.translator() == local::LUNA;
-        let ready = !self.cfg.luna_key().is_empty();
+        let used = local::online(self.cfg.translator()).map(|o| o.id);
+        let key = self.cfg.online_key();
         card_frame()
             .inner_margin(Margin::symmetric(14, 9))
-            .fill(if used { SOFT } else { PAPER })
-            .stroke(Stroke::new(1_f32, if used { SKY } else { LINE }))
+            .fill(if used.is_some() { SOFT } else { PAPER })
+            .stroke(Stroke::new(1_f32, if used.is_some() { SKY } else { LINE }))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.;
-                        ui.label(bold(local::LUNA_NAME, 17.));
+                        ui.label(bold(
+                            l.t("온라인 모델", "Online models", "オンラインモデル", "在线模型"),
+                            17.,
+                        ));
                         ui.label(
                             RichText::new(l.t(
-                                "온라인 · 유료 · 인식한 글이 OpenAI나 OpenRouter로 전송됩니다",
-                                "Online · paid · the recognized text goes to OpenAI or OpenRouter",
-                                "オンライン · 有料 · 認識した文字が OpenAI か OpenRouter に送信されます",
-                                "在线 · 付费 · 识别出的文字会发送到 OpenAI 或 OpenRouter",
+                                "유료 · OpenRouter 키 하나로 사용 · 인식한 글이 전송됩니다",
+                                "Paid · one OpenRouter key for all · the recognized text is sent out",
+                                "有料 · OpenRouter のキー 1 つで使えます · 認識した文字が送信されます",
+                                "付费 · 共用一个 OpenRouter 密钥 · 识别出的文字会被发送",
                             ))
                             .size(13.)
                             .color(MUTE),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let text = if self.luna_open {
+                        let text = if self.online_open.is_some() {
                             l.t("접기", "Close", "閉じる", "收起")
                         } else {
                             l.t("키 입력", "Enter key", "キーを入力", "填写密钥")
                         };
                         if ui.add(Button::new(text).min_size(vec2(88., 34.))).clicked() {
-                            self.luna_open = !self.luna_open;
-                        }
-                        if used {
-                            ui.label(
-                                RichText::new(l.t("사용 중", "In use", "使用中", "使用中"))
-                                    .color(MINT),
-                            );
-                        } else if ready {
-                            let text = l.t("사용", "Use", "使う", "使用");
-                            if ui.add(Button::new(text).min_size(vec2(88., 34.))).clicked() {
-                                self.set_local("translator", local::LUNA.into(), ctx);
-                            }
+                            self.online_open = match self.online_open {
+                                Some(_) => None,
+                                None => Some(used.unwrap_or(local::LUNA)),
+                            };
                         }
                     });
                 });
-                if !self.luna_open {
-                    return;
+                for model in &local::ONLINE {
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(model.name).size(15.));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if used == Some(model.id) {
+                                ui.label(
+                                    RichText::new(l.t("사용 중", "In use", "使用中", "使用中"))
+                                        .color(MINT),
+                                );
+                                return;
+                            }
+                            let text = l.t("사용", "Use", "使う", "使用");
+                            if ui.add(Button::new(text).min_size(vec2(88., 30.))).clicked() {
+                                if model.takes(&key) {
+                                    self.set_local("translator", model.id.into(), ctx);
+                                } else {
+                                    self.online_open = Some(model.id);
+                                }
+                            }
+                        });
+                    });
                 }
-                ui.add_space(4.);
+                let Some(model) = self.online_open.and_then(local::online) else {
+                    return;
+                };
+                ui.separator();
                 self.edit(
                     ui,
                     "/local/luna_key",
                     l.t(
-                        "OpenRouter 또는 OpenAI 키 (비우면 GPT 엔진에 입력한 키를 씁니다)",
-                        "OpenRouter or OpenAI key (empty: the key entered for the GPT engine)",
-                        "OpenRouter か OpenAI のキー (空欄なら GPT エンジンのキーを使います)",
-                        "OpenRouter 或 OpenAI 密钥 (留空则使用 GPT 引擎的密钥)",
+                        "OpenRouter 키 (GPT-6 Luna는 OpenAI 키로도 됩니다)",
+                        "OpenRouter key (GPT-6 Luna also takes an OpenAI key)",
+                        "OpenRouter のキー (GPT-6 Luna は OpenAI のキーでも使えます)",
+                        "OpenRouter 密钥 (GPT-6 Luna 也可使用 OpenAI 密钥)",
                     ),
                 );
-                let key = self.draft.s("/local/luna_key").to_owned();
-                ui.add_enabled_ui(
-                    !key.is_empty() || !self.cfg.key("openai").is_empty(),
-                    |ui| {
-                        let text = l.t(
-                            "저장하고 사용",
-                            "Save and use",
-                            "保存して使う",
-                            "保存并使用",
-                        );
-                        if primary(ui, text).clicked() {
-                            let mut cfg = self.cfg.clone();
-                            cfg.data["local"]["luna_key"] = key.into();
-                            cfg.data["local"]["translator"] = local::LUNA.into();
-                            if self.save(cfg) {
-                                self.draft.data["local"] = self.cfg.data["local"].clone();
-                                self.luna_open = false;
-                                self.restart_local(ctx);
-                            }
-                        }
-                    },
-                );
+                let draft = self.draft.s("/local/luna_key").trim().to_owned();
+                let mut cfg = self.cfg.clone();
+                cfg.data["local"]["luna_key"] = draft.into();
+                cfg.data["local"]["translator"] = model.id.into();
+                let ready = model.takes(&cfg.online_key());
+                ui.add_enabled_ui(ready, |ui| {
+                    let text = match l {
+                        Lang::Ko => format!("저장하고 {} 사용", model.name),
+                        Lang::Ja => format!("保存して {} を使う", model.name),
+                        Lang::Zh => format!("保存并使用 {}", model.name),
+                        _ => format!("Save and use {}", model.name),
+                    };
+                    if primary(ui, &text).clicked() && self.save(cfg) {
+                        self.draft.data["local"] = self.cfg.data["local"].clone();
+                        self.online_open = None;
+                        self.restart_local(ctx);
+                    }
+                });
             });
     }
     fn own_server(&mut self, ui: &mut Ui, ctx: &Context) {
@@ -812,7 +842,7 @@ pub(super) fn needs(cfg: &Config, inbound: bool, l: Lang) -> Option<String> {
     }
     Some(match local::missing(cfg, true)? {
         Missing::Address => l.server_needed().into(),
-        Missing::Key => format!("{}  —  {}", local::LUNA_NAME, l.key_needed()),
+        Missing::Key(name) => format!("{name}  —  {}", l.key_needed()),
         Missing::Model(id) => {
             let name = local::model(id).map_or(id, |m| m.name);
             match l {

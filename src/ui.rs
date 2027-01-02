@@ -1,5 +1,6 @@
 mod checkup;
 mod engines;
+mod my_voice;
 mod sight;
 mod subtitles;
 mod updates;
@@ -43,7 +44,8 @@ pub struct Studio {
     /// The engine whose details are open.
     detail: &'static str,
     server_open: bool,
-    luna_open: bool,
+    /// The online translator whose key is being entered.
+    online_open: Option<&'static str>,
     terms: Option<&'static crate::local::Model>,
     downloading: bool,
     preview: sight::Preview,
@@ -73,6 +75,7 @@ pub struct Studio {
     updates_open: bool,
     voice_help: bool,
     voices: crate::voices::Voices,
+    my_voice: my_voice::MyVoice,
     held: bool,
     tray: Option<Tray>,
     overlay: subtitles::DesktopOverlay,
@@ -121,7 +124,7 @@ impl Studio {
             page: Page::Live,
             detail: "gemini",
             server_open: false,
-            luna_open: false,
+            online_open: None,
             terms: None,
             downloading: false,
             preview: Default::default(),
@@ -151,6 +154,7 @@ impl Studio {
             updates_open: false,
             voice_help: false,
             voices: Default::default(),
+            my_voice: Default::default(),
             held: false,
             tray,
             overlay,
@@ -2226,6 +2230,9 @@ impl eframe::App for Studio {
             }
         }
         self.follow_downloads(ctx);
+        if self.page != Page::Engines {
+            self.my_voice.leave();
+        }
         self.title(ctx);
         self.footer(ctx);
         self.side(ctx);

@@ -20,17 +20,17 @@ pub enum Role {
     Speech,
     Voice,
 }
-struct File {
-    path: &'static str,
+pub(super) struct File {
+    pub(super) path: &'static str,
     url: &'static str,
-    size: u64,
+    pub(super) size: u64,
     sha256: &'static str,
 }
 pub struct Model {
     pub id: &'static str,
     pub name: &'static str,
     pub role: Role,
-    files: &'static [File],
+    pub(super) files: &'static [File],
     /// Terms that have to be accepted before the files are fetched.
     pub terms: Option<&'static str>,
 }
@@ -278,6 +278,34 @@ pub static MODELS: &[Model] = &[
             )
         )],
     },
+    Model {
+        id: super::clone::MINE,
+        name: "Qwen3-TTS 1.7B Base",
+        role: Role::Voice,
+        terms: None,
+        files: &[
+            file!(
+                "voice/Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf",
+                1_035_965_280,
+                "8d18c94acb2addd042f97da63c98be144eafa76d0d9495177eab65130cf85129",
+                hugging_face!(
+                    "ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF",
+                    "ca27d74bc954b73dadab5b71ca265d87fc861a7c",
+                    "Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf"
+                )
+            ),
+            file!(
+                "voice/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf",
+                446_422_912,
+                "6fd65188839bcd6ecc91b277ad471e22a0edfada4699a0fe82f1165c18cfcce2",
+                hugging_face!(
+                    "ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF",
+                    "ca27d74bc954b73dadab5b71ca265d87fc861a7c",
+                    "mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"
+                )
+            ),
+        ],
+    },
 ];
 
 pub fn model(id: &str) -> Option<&'static Model> {
@@ -304,6 +332,7 @@ impl Model {
     pub fn runtime(&self) -> Option<&'static Model> {
         model(match self.role {
             Role::Translate | Role::Speech => "llama.cpp",
+            Role::Voice if self.id == super::clone::MINE => "llama.cpp",
             Role::Voice => "speech.cpp",
             Role::Runtime | Role::Reading => return None,
         })

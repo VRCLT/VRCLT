@@ -1,5 +1,5 @@
 //! A conversation direction on the local models: speech to words to translation.
-use super::{LUNA_NAME, Missing, missing, model, speaker, transcribe, translate, voice};
+use super::{Missing, missing, model, speaker, transcribe, translate, voice};
 use crate::{
     audio::rms,
     config::Config,
@@ -91,7 +91,7 @@ pub async fn supervise(cfg: Config, lane: Arc<Lane>, speak: bool) {
                 format!("{} is not downloaded yet", model(id).map_or(id, |m| m.name))
             }
             Missing::Address => "Enter the address and model of your server".into(),
-            Missing::Key => format!("Enter a key for {LUNA_NAME}"),
+            Missing::Key(name) => format!("Enter a key for {name}"),
         };
         lane.phase(Phase::Stopped);
         return;

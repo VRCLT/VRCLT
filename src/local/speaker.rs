@@ -1,5 +1,5 @@
 //! Speaks translations with Qwen3-TTS, run by speech.cpp on this PC. Nothing is sent out.
-use super::{model, store, tie_to_this_process};
+use super::{clone, model, store, tie_to_this_process};
 use crate::config::Config;
 use anyhow::{Context, Result, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -54,15 +54,17 @@ pub fn speaks(cfg: &Config, code: &str) -> bool {
     let folder = cfg.models_dir();
     language(code).is_some()
         && model(cfg.local_voice()).is_some_and(|voice| {
-            [voice, store::model("speech.cpp").expect("listed")]
-                .iter()
-                .all(|m| m.installed(&folder))
+            (voice.id != clone::MINE || clone::recorded(cfg))
+                && [Some(voice), voice.runtime()]
+                    .iter()
+                    .flatten()
+                    .all(|m| m.installed(&folder))
         })
 }
 
 /// How long the words may take, generously. After a short reply the model sometimes
 /// goes on with words nobody said, so a sentence is never given much more than it needs.
-fn longest(text: &str) -> f64 {
+pub(super) fn longest(text: &str) -> f64 {
     let letters: f64 = text
         .chars()
         .map(|c| match c {
@@ -240,6 +242,9 @@ pub async fn speak(
     code: &str,
     play: &mut (dyn FnMut(&[u8]) + Send),
 ) -> Result<()> {
+    if cfg.local_voice() == clone::MINE {
+        return clone::speak(cfg, text, code, play).await;
+    }
     let command = worker_command(cfg)?;
     let runtime = store::model("speech.cpp").expect("listed");
     let program = runtime.directory(&cfg.models_dir()).join("speech.exe");
@@ -394,6 +399,8 @@ while ($line = [Console]::In.ReadLine()) {
         let var = |name, default: &str| std::env::var(name).unwrap_or(default.into());
         cfg.data["local"]["folder"] = var("VRCLT_MODELS", "").into();
         cfg.data["local"]["voice"] = var("VRCLT_VOICE", "qwen3-tts-0.6b").into();
+        // A recording to speak like, for qwen3-tts-mine.
+        cfg.data["local"]["my_voice"] = var("VRCLT_MY_VOICE", "").into();
         cfg.data["local"]["voice_gpu"] = (var("VRCLT_VOICE_DEVICE", "gpu") == "gpu").into();
         assert!(speaks(&cfg, "ja"));
         let started = std::time::Instant::now();
